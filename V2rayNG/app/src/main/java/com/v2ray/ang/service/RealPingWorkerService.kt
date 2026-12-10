@@ -3,6 +3,9 @@ package com.v2ray.ang.service
 import android.content.Context
 import com.v2ray.ang.core.CoreConfigManager
 import com.v2ray.ang.core.CoreNativeManager
+import com.v2ray.ang.core.inspectMostConnection
+import com.v2ray.ang.dto.MostConnectionHealth
+import com.v2ray.ang.dto.MostLinkState
 import com.v2ray.ang.dto.RealPingEvent
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.extension.isComplexType
@@ -15,11 +18,14 @@ import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import com.v2ray.ang.util.Utils
+import libv2ray.CoreCallbackHandler
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -46,11 +52,12 @@ class RealPingWorkerService(
     private val context: Context,
     private val guids: List<String>,
     private val onlyTcp: Boolean = false,
+    private val countryCheck: Boolean = false,
     private val onEvent: (RealPingEvent) -> Unit = {}
 ) {
     private val job = SupervisorJob()
     private val concurrency = SettingsManager.getRealPingConcurrency()
-    private val dispatcher = Executors.newFixedThreadPool(if (onlyTcp) concurrency * 2 else concurrency).asCoroutineDispatcher()
+    private val dispatcher = Executors.newFixedThreadPool(when { countryCheck -> 1; onlyTcp -> concurrency * 2; else -> concurrency }).asCoroutineDispatcher()
     private val scope = CoroutineScope(job + dispatcher + CoroutineName("RealPingBatchWorker"))
 
     private val runningCount = AtomicInteger(0)
@@ -62,10 +69,14 @@ class RealPingWorkerService(
             scope.launch {
                 runningCount.incrementAndGet()
                 try {
-                    val result = if (onlyTcp) startTcping(guid) else startRealPing(guid)
-                    if (scope.isActive) {
-                        onEvent(RealPingEvent.Result(guid, result))
+                    val result = if (countryCheck) {
+                        val health = checkCountry(guid)
+                        RealPingEvent.Result(guid, health.latencyMs, health)
+                    } else {
+                        val delay = if (onlyTcp) startTcping(guid) else startRealPing(guid)
+                        RealPingEvent.Result(guid, delay)
                     }
+                    if (scope.isActive) onEvent(result)
                 } catch (_: Throwable) {
                     // ignore
                 } finally {
@@ -129,6 +140,35 @@ class RealPingWorkerService(
         }
         return RealPingExecutionLimiter.run(config.configType) {
             CoreNativeManager.measureOutboundDelay(configResult.content, SettingsManager.getDelayTestUrl())
+        }
+    }
+
+    private suspend fun checkCountry(guid: String): MostConnectionHealth {
+        val profile = MmkvManager.decodeServerConfig(guid)
+        if (profile == null || profile.configType.isComplexType()) {
+            return MostConnectionHealth(guid, MostLinkState.UNSUPPORTED)
+        }
+        try {
+            val result = CoreConfigManager.getV2rayConfig4Speedtest(context, guid)
+            val port = Utils.findRandomFreePort()
+            val probe = CoreConfigManager.withMostProbe(result, port)
+                ?: return MostConnectionHealth(guid, MostLinkState.UNSUPPORTED)
+            val controller = CoreNativeManager.newCoreController(object : CoreCallbackHandler {
+                override fun startup() = 0L
+                override fun shutdown() = 0L
+                override fun onEmitStatus(l: Long, s: String?) = 0L
+            })
+            try {
+                scope.ensureActive()
+                controller.startLoop(probe.content, 0)
+                return inspectMostConnection(context, guid, port, automatic = true)
+            } finally {
+                controller.stopLoop()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return MostConnectionHealth(guid, MostLinkState.UNSUPPORTED)
         }
     }
 

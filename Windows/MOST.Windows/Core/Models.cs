@@ -22,8 +22,8 @@ public sealed class Profile
     public string Transport => Stream["network"]?.GetValue<string>() ?? "tcp";
     public string Country => RoutePolicy.Country(Name, Host);
     public bool IsBridge => RoutePolicy.IsBridge(Name, Host);
-    public string RouteLabel => IsBridge ? "Через Москву" : "Без моста";
-    public string FriendlyName => $"{RoutePolicy.CountryName(Country)} · {(IsBridge ? "Через Москву" : "Без моста")}";
+    public string RouteLabel => IsBridge ? "Мостовое" : "Прямое";
+    public string FriendlyName => $"{RoutePolicy.CountryName(Country)} · {(IsBridge ? "Мостовое" : "Прямое")}";
     public string Display => $"{Name}\n{RouteLabel} · {Transport.ToUpperInvariant()} · {Host}";
     public void AssignId() => Id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         string.Join("|", GroupId, Host.ToLowerInvariant(), Port.ToString(System.Globalization.CultureInfo.InvariantCulture), Uuid, Flow, Encryption, Stream.ToJsonString())))).ToLowerInvariant();
@@ -66,25 +66,52 @@ public sealed class AppState
 
 public static class RoutePolicy
 {
-    private static readonly Regex Bridge = new(@"(?:bridge[-_ ]|(?:msk|мск|москва)\s*(?:→|->|[-_])\s*)(nl|de|pl|fi)(?:[^a-z]|$)", RegexOptions.IgnoreCase);
-    private static readonly (string Code, string Pattern)[] Names = {
-        ("nl", @"🇳🇱|нидерланд|голланд|netherlands|\bnl\b"),
-        ("de", @"🇩🇪|германи|germany|\bde\b"), ("pl", @"🇵🇱|польш|poland|\bpl\b"),
-        ("fi", @"🇫🇮|финлянд|finland|\bfi\b"), ("msk", @"🇷🇺|москва|россия|russia|\bmsk\b") };
+    private const string TokenStart = @"(?<![\p{L}\p{N}])";
+    private const string TokenEnd = @"(?![\p{L}\p{N}])";
+    private const RegexOptions LabelOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+    private static readonly Regex BridgeMarker = new($@"{TokenStart}(?:bridge|мост(?:ов(?:ое|ой|ая|ые))?){TokenEnd}[\s:_–—-]*", LabelOptions);
+    private static readonly Regex MoscowBridge = new($@"{TokenStart}(?:msk|мск|москва)\s*(?:→|->|[-_–—])\s*", LabelOptions);
+    private static readonly Regex Moscow = new($@"🇷🇺|москва|россия|russia|{TokenStart}(?:msk|мск){TokenEnd}", LabelOptions);
+    private static readonly (string Code, Regex Pattern)[] Destinations = {
+        Label("nl", "🇳🇱|нидерланд|голланд|netherlands|holland"),
+        Label("de", "🇩🇪|германи|germany"), Label("pl", "🇵🇱|польш|poland"),
+        Label("fi", "🇫🇮|финлянд|finland"), Label("al", "🇦🇱|албани|albania")
+    };
+    private static readonly (string Code, Regex Pattern)[] Domains = Destinations.Select(x => x.Code).Append("msk")
+        .Select(code => (code, new Regex($@"(?:^|\.){code}\d*(?:\.|$)", LabelOptions))).ToArray();
+
+    private static (string, Regex) Label(string code, string names) =>
+        (code, new Regex($@"(?:{names}|{TokenStart}{code}{TokenEnd})", LabelOptions));
+
+    private static string? BridgeDestination(string name)
+    {
+        foreach (var prefix in new[] { BridgeMarker.Match(name), MoscowBridge.Match(name) }) {
+            if (!prefix.Success) continue;
+            var destination = name[(prefix.Index + prefix.Length)..];
+            foreach (var (code, pattern) in Destinations)
+                if (pattern.Match(destination) is { Success: true, Index: 0 }) return code;
+        }
+        return null;
+    }
+
     public static string Country(string name, string host)
     {
-        var bridge = Bridge.Match(name);
-        if (bridge.Success) return bridge.Groups[1].Value.ToLowerInvariant();
-        foreach (var (code, pattern) in Names)
-            if (Regex.IsMatch(name, pattern, RegexOptions.IgnoreCase)) return code;
-        foreach (var (code, _) in Names)
-            if (Regex.IsMatch(host, $@"(?:^|\.){code}\d*(?:\.|$)", RegexOptions.IgnoreCase)) return code;
+        if (BridgeDestination(name) is string destination) return destination;
+        foreach (var (code, pattern) in Destinations)
+            if (pattern.IsMatch(name)) return code;
+        if (Moscow.IsMatch(name)) return "msk";
+        foreach (var (code, pattern) in Domains)
+            if (pattern.IsMatch(host)) return code;
         return "";
     }
-    public static bool IsBridge(string name, string host) => Bridge.IsMatch(name) ||
-        (Regex.IsMatch(host, @"(?:^|\.)msk\d*(?:\.|$)", RegexOptions.IgnoreCase) && Country(name, host) is "nl" or "de" or "pl" or "fi");
+
+    public static bool IsBridge(string name, string host) => BridgeMarker.IsMatch(name) ||
+        BridgeDestination(name) != null ||
+        (Domains[^1].Pattern.IsMatch(host) && Destinations.Any(x => x.Code == Country(name, host)));
+
     public static string CountryName(string code) => code switch {
-        "nl" => "Нидерланды", "de" => "Германия", "pl" => "Польша", "fi" => "Финляндия", "msk" => "Россия", _ => "Другая страна" };
+        "nl" => "Нидерланды", "de" => "Германия", "pl" => "Польша", "fi" => "Финляндия",
+        "al" => "Албания", "msk" => "Россия", _ => "Другая страна" };
     public static bool ExitMatches(Profile profile, string measured) => string.IsNullOrEmpty(profile.Country) ||
         string.IsNullOrEmpty(measured) || measured.Equals(profile.Country == "msk" ? "RU" : profile.Country, StringComparison.OrdinalIgnoreCase);
     public static IReadOnlyList<Profile> Filter(AppState state, string search = "") => state.Profiles.Where(p =>

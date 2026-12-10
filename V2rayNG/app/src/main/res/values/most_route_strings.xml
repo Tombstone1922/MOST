@@ -33,4 +33,15 @@
     <string name="most_route_direct_hint">Direct: VPN connects to the server directly. Bridge: VPN connects through Moscow.</string>
     <string name="most_route_type_direct">Direct</string>
     <string name="most_route_type_bridge">Bridge</string>
+    <string name="most_country_check">Check country</string>
+    <string name="most_country_check_title">Connection check · %1$s</string>
+    <string name="most_country_check_progress">Checked: %1$d of %2$d</string>
+    <string name="most_country_check_empty">No available profiles for this country.</string>
+    <string name="most_country_check_waiting">Waiting to check</string>
+    <string name="most_country_check_no_result">No result received</string>
+    <string name="most_country_check_exit_unknown">Internet available. Exit country unavailable.</string>
+    <string name="most_country_check_online">Internet available · Exit: %1$s</string>
+    <string name="most_country_check_other_exit">Internet available · Different exit: %1$s</string>
+    <string name="most_country_check_start_failed">Could not start this profile for the check.</string>
+    <string name="most_country_check_unreachable">Could not reach the internet through this profile.</string>
 </resources>

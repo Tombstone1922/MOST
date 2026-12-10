@@ -55,6 +55,17 @@ class MostRoutePolicyTest {
     }
 
     @Test
+    fun `legacy Moscow ingress with a named foreign exit is a bridge`() {
+        val label = "[МСК-прямое] BorR--de-grpc"
+        val ingress = "entry.msk1.example.com"
+        assertEquals("de", MostRoutePolicy.country(label, ingress))
+        assertTrue(MostRoutePolicy.isBridge(label, ingress))
+        assertFalse(MostRoutePolicy.isBridge(label, "entry.de1.example.com"))
+        assertFalse(MostRoutePolicy.isBridge("Москва · Прямое", ingress))
+        assertTrue(MostRoutePolicy.isBridge("🇦🇱 Албания", ingress))
+    }
+
+    @Test
     fun `automatic candidates stay inside the requested country and subscription`() {
         assertEquals(listOf("tcp", "xhttp", "grpc"), MostRoutePolicy.eligible(nl, candidates).map { it.guid })
         assertEquals(listOf("bridge"), MostRoutePolicy.eligible(nl.copy(directOnly = false), candidates).map { it.guid })

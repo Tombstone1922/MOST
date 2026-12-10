@@ -211,7 +211,7 @@ public sealed class MainWindow : Window
         box.Children.Add(Theme.Label("Выберите страну — MOST найдёт рабочее соединение.", 12, Theme.Muted));
         var groupId = _model.State.AutoCountry ? _model.State.AutoGroupId : _model.State.GroupFilter;
         var picker = GroupPicker(groupId, false); box.Children.Add(picker);
-        var direct = Theme.Check("Без моста через Москву", _model.State.DirectRoutes); box.Children.Add(direct);
+        var direct = Theme.Check("Прямые подключения", _model.State.DirectRoutes); box.Children.Add(direct);
         var countries = new WrapPanel(); var hint = Theme.Label("", 12, Theme.Muted);
         void Populate() {
             countries.Children.Clear();
@@ -257,7 +257,7 @@ public sealed class MainWindow : Window
         if (_duration != null) _duration.Text = connection.ConnectedSince is DateTimeOffset since ? (DateTimeOffset.Now - since).ToString(@"hh\:mm\:ss") : "—";
         if (_route != null) {
             var selected = _model.State.Selected;
-            var mode = _model.State.AutoCountry ? $"Автоподбор · {RoutePolicy.CountryName(_model.State.AutoCountryCode)} · {(_model.State.AutoDirect ? "Без моста" : "Через Москву")}" : selected == null ? "Добавьте подписку, чтобы начать" : $"{RoutePolicy.CountryName(selected.Country)} · {selected.RouteLabel} · вручную";
+            var mode = _model.State.AutoCountry ? $"Автоподбор · {RoutePolicy.CountryName(_model.State.AutoCountryCode)} · {(_model.State.AutoDirect ? "Прямое" : "Мостовое")}" : selected == null ? "Добавьте подписку, чтобы начать" : $"{RoutePolicy.CountryName(selected.Country)} · {selected.RouteLabel} · вручную";
             _route.Text = mode + (status.Profile != null ? "\nСейчас: " + status.Profile.Name + " · " + status.Profile.Transport.ToUpperInvariant() : selected != null ? "\n" + selected.Name : "");
         }
         if (_connectButton != null) { _connectButton.IsEnabled = !_busy && _model.State.Selected != null; _connectButton.Content = connection.HasSession ? "Переподключить" : "Подключить"; }
@@ -289,7 +289,7 @@ public sealed class MainWindow : Window
         foreach (var code in new[] { "", "nl", "de", "pl", "fi", "msk" }) countries.Items.Add(new Choice(code, code.Length == 0 ? "Все страны" : RoutePolicy.CountryName(code)));
         countries.SelectedItem = countries.Items.Cast<Choice>().FirstOrDefault(c => c.Id == _model.State.CountryFilter) ?? countries.Items[0];
         AutomationProperties.SetName(countries, "Страна"); row.Children.Add(countries); controls.Children.Add(row);
-        var options = new WrapPanel(); var direct = Theme.Check("Без моста через Москву", _model.State.DirectRoutes); direct.Margin = new Thickness(0, 6, 24, 13);
+        var options = new WrapPanel(); var direct = Theme.Check("Прямые подключения", _model.State.DirectRoutes); direct.Margin = new Thickness(0, 6, 24, 13);
         var favorites = Theme.Check("Только избранное", _favoritesOnly); options.Children.Add(direct); options.Children.Add(favorites); controls.Children.Add(options);
         controls.Children.Add(Theme.Label("Найти подключение", 13, Theme.Muted));
         var search = Theme.TextInput(_search); AutomationProperties.SetName(search, "Поиск сервера"); search.ToolTip = "Найти сервер по названию"; controls.Children.Add(search);

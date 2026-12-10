@@ -27,10 +27,18 @@ object CoreConfigManager {
     fun withMostProbe(result: ConfigResult): ConfigResult {
         SettingsManager.mostHealthPort = 0
         if (!result.status) return result
-        val json = JsonUtil.parseString(result.content)?.asJsonObject ?: return result
-        val outbounds = json.getAsJsonArray("outbounds") ?: return result
-        if (outbounds.none { it.asJsonObject.get("tag")?.asString == AppConfig.TAG_PROXY }) return result
         val port = Utils.findRandomFreePort()
+        val withProbe = withMostProbe(result, port) ?: return result
+        SettingsManager.mostHealthPort = port
+        return withProbe
+    }
+
+    /** Also used by the task process with an ephemeral loopback port and no tunnel. */
+    internal fun withMostProbe(result: ConfigResult, port: Int): ConfigResult? {
+        if (!result.status) return null
+        val json = JsonUtil.parseString(result.content) ?: return null
+        val outbounds = json.getAsJsonArray("outbounds") ?: return null
+        if (outbounds.none { it.asJsonObject.get("tag")?.asString == AppConfig.TAG_PROXY }) return null
         val tag = "most-internal-health"
         val inbounds = json.getAsJsonArray("inbounds") ?: JsonArray().also { json.add("inbounds", it) }
         inbounds.add(JsonObject().apply {
@@ -46,8 +54,7 @@ object CoreConfigManager {
             })
             oldRules.forEach { add(it) }
         })
-        val content = JsonUtil.toJsonPretty(json) ?: return result
-        SettingsManager.mostHealthPort = port
+        val content = JsonUtil.toJsonPretty(json) ?: return null
         return ConfigResult(true, result.guid, content)
     }
 

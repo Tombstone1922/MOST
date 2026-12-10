@@ -5,7 +5,14 @@ import android.util.Log
 import androidx.lifecycle.ViewModelStore
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.core.MostRouteCandidate
+import com.v2ray.ang.dto.MostConnectionHealth
 import com.v2ray.ang.dto.MostImportResult
+import com.v2ray.ang.dto.MostLinkState
+import com.v2ray.ang.dto.RealPingResult
+import com.v2ray.ang.dto.TestServiceMessage
+import com.v2ray.ang.dto.entities.ProfileItem
+import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.dto.SubscriptionUpdateResult
 import com.v2ray.ang.dto.entities.SubscriptionCache
 import com.v2ray.ang.dto.entities.SubscriptionItem
@@ -14,7 +21,7 @@ import com.tencent.mmkv.MMKV
 import com.v2ray.ang.handler.MmkvTestStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.*
 import org.junit.jupiter.api.AfterEach
@@ -32,6 +39,7 @@ class MostImportViewModelTest {
     private val dispatcher = StandardTestDispatcher()
     private lateinit var data: MainDataSource
     private lateinit var model: MainViewModel
+    private lateinit var serviceEvents: MutableSharedFlow<MainServiceEvent>
     private lateinit var store: ViewModelStore
     private lateinit var log: MockedStatic<Log>
     private lateinit var storage: MmkvTestStorage
@@ -48,7 +56,8 @@ class MostImportViewModelTest {
         // Supply that ambient dependency so this class also passes when run on its own.
         storage = MmkvTestStorage(mapOf("settingsStorage" to mock<MMKV>()))
         data = mock()
-        whenever(data.mainServiceEvent).thenReturn(emptyFlow())
+        serviceEvents = MutableSharedFlow(extraBufferCapacity = 8)
+        whenever(data.mainServiceEvent).thenReturn(serviceEvents)
         // Subscription presentation and country routing are now part of every group refresh.
         whenever(data.getString(R.string.most_subscription_fallback)).thenReturn("Subscription")
         whenever(data.getString(R.string.most_local_profiles)).thenReturn("Local profiles")
@@ -83,6 +92,42 @@ class MostImportViewModelTest {
         model.onAction(MainAction.DeleteSubscription("missing")); dispatcher.scheduler.advanceUntilIdle()
         verify(data).deleteSubscription("missing")
     }
+    @Test fun countryCheckScopesProfilesAndIgnoresResultsFromAnotherRequest() {
+        val state = model.uiState.value
+        val groupId = state.selectedGroupId
+        val bridge = MostRouteCandidate("bridge", "nl", groupId, "xhttp", true)
+        val eligible = bridge.copy(bridge = !state.directRoutes)
+        whenever(data.getMostRouteCandidates(groupId)).thenReturn(
+            listOf(eligible, eligible.copy(guid = "other-type", bridge = !eligible.bridge), eligible.copy(guid = "foreign", country = "pl"))
+        )
+        whenever(data.decodeServerConfig(eligible.guid)).thenReturn(
+            ProfileItem.create(EConfigType.VLESS).copy(remarks = "Netherlands · XHTTP")
+        )
+
+        model.onAction(MainAction.CheckCountry("nl"))
+        dispatcher.scheduler.advanceUntilIdle()
+        val check = requireNotNull(model.uiState.value.countryCheck)
+        assertEquals(listOf(eligible.guid), check.rows.map { it.guid })
+        verify(data).sendMsg2TestService(
+            TestServiceMessage(AppConfig.MSG_MEASURE_CONFIG_START, serverGuids = listOf(eligible.guid), countryCheck = true),
+            check.requestId,
+        )
+
+        val health = MostConnectionHealth(eligible.guid, MostLinkState.ONLINE, country = "NL")
+        val result = RealPingResult(eligible.guid, 12, health)
+        serviceEvents.tryEmit(MainServiceEvent.MeasureConfigSuccess(result, "stale"))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(model.uiState.value.countryCheck!!.results.isEmpty())
+        serviceEvents.tryEmit(MainServiceEvent.MeasureConfigSuccess(result, check.requestId))
+        serviceEvents.tryEmit(MainServiceEvent.MeasureConfigFinish(check.requestId))
+        dispatcher.scheduler.advanceUntilIdle()
+        val completed = requireNotNull(model.uiState.value.countryCheck)
+        assertEquals(health, completed.results[eligible.guid])
+        assertFalse(completed.running)
+        assertEquals(state.selectedGuid, model.uiState.value.selectedGuid)
+        verify(data, never()).clearAllTestDelayResults(any())
+    }
+
     @Test fun initialEmptyAndInvalidStatesDisableImport() {
         assertFalse(model.uiState.value.importOpen);assertFalse(model.uiState.value.canImport)
         text("");assertEquals(ImportTextIssue.EMPTY,model.uiState.value.importPreview.issue)

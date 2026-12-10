@@ -3,6 +3,7 @@ package com.v2ray.ang.ui.main
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.*
@@ -30,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.v2ray.ang.R
+import com.v2ray.ang.core.MostRoutePolicy
+import com.v2ray.ang.dto.MostLinkState
+import com.v2ray.ang.enums.NetworkType
 import com.v2ray.ang.dto.entities.ProfileItem
 
 @Composable
@@ -140,7 +144,7 @@ internal fun MostScreen(
                                     Text(stringResource(R.string.most_ux_connection), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text(if (state.mostRoute.enabled) routeCountryName(state.mostRoute.country) else profile?.let { countryName(it) } ?: stringResource(R.string.most_choose),
                                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                    Text(if (state.mostRoute.enabled) stringResource(if (state.mostRoute.directOnly) R.string.most_direct else R.string.most_bridge) else profile?.let { routeName(it) }.orEmpty(),
+                                    Text(if (state.mostRoute.enabled) stringResource(if (state.mostRoute.directOnly) R.string.most_route_type_direct else R.string.most_route_type_bridge) else profile?.let { routeName(it) }.orEmpty(),
                                         style = MaterialTheme.typography.bodyMedium)
                                 }
                                 Icon(painterResource(R.drawable.ic_expand_more_24dp), null)
@@ -210,9 +214,6 @@ internal fun MostScreen(
                                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                                         label = { Text(stringResource(R.string.most_route_type_bridge)) })
                                 }
-                                Text(stringResource(R.string.most_route_direct_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -235,6 +236,13 @@ internal fun MostScreen(
                                     Text(stringResource(R.string.most_route_count, country.routes), style = MaterialTheme.typography.bodySmall)
                                     Text(stringResource(if (selected) R.string.most_route_selected else R.string.most_route_auto),
                                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                    TextButton(
+                                        onClick = { onAction(MainAction.CheckCountry(country.country)) },
+                                        enabled = !state.isTesting && !state.routeBusy,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(stringResource(R.string.most_country_check))
+                                    }
                                 }
                             }
                         }
@@ -377,6 +385,9 @@ internal fun MostScreen(
         }) { Text(stringResource(R.string.acc_save)) } },
         dismissButton = { TextButton(onClick = { renameGuid = null }) { Text(stringResource(R.string.most_cancel)) } },
     )
+    state.countryCheck?.let { check ->
+        CountryCheckDialog(check) { onAction(MainAction.DismissCountryCheck) }
+    }
     if (state.importOpen) MostImportDialog(state, loading, onAction) {
         if (state.importResult != null) tab = 1
         onAction(MainAction.DismissImport)
@@ -421,6 +432,62 @@ private fun MostLink(title: Int, icon: Int, onClick: () -> Unit) {
             Text(stringResource(title), style = MaterialTheme.typography.titleSmall)
         }
     }
+}
+
+@Composable
+private fun CountryCheckDialog(check: CountryCheck, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.most_country_check_title, routeCountryName(check.country))) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (check.running) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                if (check.rows.isEmpty()) {
+                    Text(stringResource(if (check.running) R.string.most_health_checking else R.string.most_country_check_empty))
+                } else {
+                    Text(stringResource(R.string.most_country_check_progress, check.results.size, check.rows.size))
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(check.rows, key = { it.guid }) { row ->
+                            val health = check.results[row.guid]
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val transport = NetworkType.canonicalName(row.transport).uppercase(java.util.Locale.ROOT)
+                                Text(row.name.ifBlank { transport }, style = MaterialTheme.typography.titleSmall)
+                                if (row.name.isNotBlank()) Text(transport, style = MaterialTheme.typography.labelMedium)
+                                val message = when (health?.state) {
+                                    MostLinkState.ONLINE -> when {
+                                        health.country.isBlank() -> R.string.most_country_check_exit_unknown
+                                        MostRoutePolicy.exitMatches(check.country, health.country) -> R.string.most_country_check_online
+                                        else -> R.string.most_country_check_other_exit
+                                    }
+                                    MostLinkState.UNSUPPORTED -> R.string.most_country_check_start_failed
+                                    MostLinkState.NO_INTERNET, MostLinkState.SERVER_UNAVAILABLE -> R.string.most_country_check_unreachable
+                                    else -> if (check.running) R.string.most_country_check_waiting else R.string.most_country_check_no_result
+                                }
+                                val exit = health?.country.orEmpty()
+                                Text(
+                                    if (exit.isNotBlank() && health?.state == MostLinkState.ONLINE) {
+                                        stringResource(message, java.util.Locale.forLanguageTag("und-$exit").displayCountry)
+                                    } else stringResource(message),
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                if (health != null && health.latencyMs > 0) {
+                                    Text(stringResource(R.string.most_delay, health.latencyMs), style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(if (check.running) android.R.string.cancel else android.R.string.ok))
+            }
+        },
+    )
 }
 
 @Composable
@@ -514,7 +581,7 @@ private fun countryName(profile: ProfileItem): String = stringResource(when (Mos
 
 @Composable
 private fun routeName(profile: ProfileItem): String = stringResource(
-    if (MostPresentation.isBridge(profile.remarks)) R.string.most_bridge else R.string.most_direct
+    if (MostPresentation.isBridge(profile.remarks, profile.server)) R.string.most_route_type_bridge else R.string.most_route_type_direct
 )
 
 

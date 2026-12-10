@@ -216,6 +216,15 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigSuccess -> {
+                event.result.health?.let { health ->
+                    _uiState.update { state ->
+                        val check = state.countryCheck
+                        if (check?.requestId == event.requestId && check.running) {
+                            state.copy(countryCheck = check.copy(results = check.results + (health.guid to health)))
+                        } else state
+                    }
+                    return
+                }
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
                 queueTestResult(event.result, request)
             }
@@ -227,6 +236,7 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigFinish -> {
+                if (finishCountryCheck(event.requestId)) return
                 val request = testRequests.bulk?.takeIf { it.id == event.requestId } ?: return
                 val scheduledFlush = testResultFlushJob
                 testResultFlushJob = viewModelScope.launch {
@@ -242,6 +252,7 @@ class MainViewModel(
             }
 
             is MainServiceEvent.MeasureConfigCancelled -> {
+                if (finishCountryCheck(event.requestId)) return
                 if (testRequests.completeBulk(event.requestId) != null) {
                     cancelPendingTestResults()
                     resetTestStatus()
@@ -347,6 +358,8 @@ class MainViewModel(
                 }
             }
             is MainAction.ChooseCountry -> chooseMostRoute(country = action.country)
+            is MainAction.CheckCountry -> checkCountry(action.country)
+            MainAction.DismissCountryCheck -> dismissCountryCheck()
             is MainAction.ShowDirectRoutes -> showMostDirectRoutes(action.enabled)
             MainAction.DismissSubscriptionFailure -> _uiState.update { it.copy(subscriptionFailure = null) }
             MainAction.CheckAppUpdates -> checkMostUpdates()
@@ -1154,6 +1167,57 @@ class MainViewModel(
     }
 
     // ---------- Testing ----------
+    private fun checkCountry(country: String) {
+        val state = _uiState.value
+        if (state.countryCheck != null || state.isTesting || state.routeBusy) return
+        val requestId = java.util.UUID.randomUUID().toString()
+        val selection = com.v2ray.ang.core.MostRouteSelection(
+            enabled = true, country = country, groupId = state.selectedGroupId, directOnly = state.directRoutes,
+        )
+        _uiState.update { it.copy(countryCheck = CountryCheck(requestId, country)) }
+        viewModelScope.launch {
+            val rows = try {
+                withContext(ioDispatcher) {
+                    com.v2ray.ang.core.MostRoutePolicy.eligible(selection, dataSource.getMostRouteCandidates(selection.groupId))
+                        .mapNotNull { candidate ->
+                            val profile = dataSource.decodeServerConfig(candidate.guid) ?: return@mapNotNull null
+                            CountryCheckRow(candidate.guid, profile.remarks, candidate.network)
+                        }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                LogUtil.e(AppConfig.TAG, "MOST country check could not load profiles", error)
+                finishCountryCheck(requestId)
+                return@launch
+            }
+            val check = _uiState.value.countryCheck?.takeIf { it.requestId == requestId && it.running } ?: return@launch
+            _uiState.update { it.copy(countryCheck = check.copy(rows = rows, running = rows.isNotEmpty())) }
+            if (rows.isNotEmpty()) {
+                dataSource.sendMsg2TestService(
+                    TestServiceMessage(
+                        key = AppConfig.MSG_MEASURE_CONFIG_START,
+                        serverGuids = rows.map { it.guid },
+                        countryCheck = true,
+                    ),
+                    requestId,
+                )
+            }
+        }
+    }
+
+    private fun finishCountryCheck(requestId: String): Boolean {
+        val check = _uiState.value.countryCheck?.takeIf { it.requestId == requestId } ?: return false
+        _uiState.update { it.copy(countryCheck = check.copy(running = false)) }
+        return true
+    }
+
+    private fun dismissCountryCheck() {
+        val check = _uiState.value.countryCheck ?: return
+        _uiState.update { it.copy(countryCheck = null) }
+        if (check.running && check.rows.isNotEmpty()) dataSource.cancelAllPing()
+    }
+
     fun cancelAllPing() {
         bulkTestJob?.cancel()
         bulkTestJob = null
@@ -1175,6 +1239,7 @@ class MainViewModel(
     }
 
     fun testAllRealPing(onlyTcp: Boolean = false) {
+        if (_uiState.value.countryCheck?.running == true) return
         cancelAllPing()
         val groupId = uiState.value.selectedGroupId
         val servers = currentServers()
@@ -1231,7 +1296,7 @@ class MainViewModel(
     }
 
     fun testCurrentServerRealPing() {
-        if (!uiState.value.isRunning) return
+        if (!uiState.value.isRunning || _uiState.value.countryCheck?.running == true) return
         val requestId = testRequests.beginCurrent()
         _uiState.update { it.copy(isTesting = true, status = MainStatus.Testing) }
         dataSource.testCurrentServerRealPing(requestId)

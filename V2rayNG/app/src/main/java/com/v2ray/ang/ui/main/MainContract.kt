@@ -15,6 +15,20 @@ sealed interface MainStatus {
 
 data class MostCountryUiModel(val country: String, val routes: Int)
 
+data class CountryCheckRow(
+    val guid: String,
+    val name: String,
+    val transport: String,
+)
+
+data class CountryCheck(
+    val requestId: String,
+    val country: String,
+    val rows: List<CountryCheckRow> = emptyList(),
+    val results: Map<String, com.v2ray.ang.dto.MostConnectionHealth> = emptyMap(),
+    val running: Boolean = true,
+)
+
 data class MostSubscriptionUiModel(
     val guid: String,
     val title: String,
@@ -62,6 +76,7 @@ data class MainUiState(
     val directRoutes: Boolean = false,
     val rulesPending: Boolean = false,
     val rulesApplying: Boolean = false,
+    val countryCheck: CountryCheck? = null,
 ) {
     val canImport: Boolean get() = importPreview.ready && !importAnalyzing && !importBusy &&
         importResult == null && (!importPreview.needsHttpConsent || importAllowHttp)
@@ -74,6 +89,8 @@ sealed interface MainAction {
     data object ApplyRules : MainAction
     data object BeginRulesApply : MainAction
     data class ChooseCountry(val country: String) : MainAction
+    data class CheckCountry(val country: String) : MainAction
+    data object DismissCountryCheck : MainAction
     data class ShowDirectRoutes(val enabled: Boolean) : MainAction
     data object DismissSubscriptionFailure : MainAction
     data object CheckAppUpdates : MainAction

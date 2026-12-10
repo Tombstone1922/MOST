@@ -4,7 +4,7 @@ import java.net.URI
 
 /** Metadata labels only; country is not a measurement of the tunnel's exit IP. */
 internal object MostPresentation {
-    fun isBridge(remarks: String): Boolean = com.v2ray.ang.core.MostRoutePolicy.isBridge(remarks)
+    fun isBridge(remarks: String, server: String? = null): Boolean = com.v2ray.ang.core.MostRoutePolicy.isBridge(remarks, server)
     fun country(remarks: String, server: String?): String = com.v2ray.ang.core.MostRoutePolicy.country(remarks, server)
     fun validSubscription(value: String, allowHttp: Boolean): Boolean = try {
         val uri = URI(value.trim())

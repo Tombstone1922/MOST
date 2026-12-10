@@ -16,6 +16,12 @@ Check(profiles.All(p => p.IsBridge && p.Country == "de"), "bridge label beats Mo
 Check(RoutePolicy.Country("[МСК-прямое] BorR--de-grpc", "entry.msk1.example.com") == "de", "existing generated client names");
 Check(RoutePolicy.IsBridge("[МСК-прямое] BorR--de-grpc", "entry.msk1.example.com"), "Moscow entry with foreign target is a bridge");
 Check(!RoutePolicy.IsBridge("Германия", "node.de13.example.com"), "foreign direct endpoint");
+Check(RoutePolicy.Country("bridge-al-tcp", "entry.msk1.example.com") == "al", "Albanian bridge code");
+Check(RoutePolicy.IsBridge("🇦🇱 Албания", "entry.msk1.example.com"), "legacy Albanian label on Moscow ingress");
+Check(!RoutePolicy.IsBridge("🇦🇱 Албания", "entry.al2.example.com"), "Albanian direct endpoint");
+Check(RoutePolicy.Country("Москва → 🇵🇱 Польша", "entry.msk1.example.com") == "pl", "localized Polish bridge");
+Check(RoutePolicy.IsBridge("Мост · 🇳🇱 Нидерланды", "entry.example.com"), "localized Dutch bridge");
+Check(!RoutePolicy.IsBridge("Москва · Прямое", "entry.msk1.example.com"), "local Moscow endpoint");
 Check(RoutePolicy.ExitMatches(profiles[0], "DE") && !RoutePolicy.ExitMatches(profiles[0], "RU"), "actual country comparison");
 Check(ProfileParser.Parse(Link("tcp") + "\n" + Link("tcp"), "family").Count == 1, "duplicate links");
 Check(ProfileParser.Parse(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Link("tcp"))), "family").Count == 1, "base64 subscription");

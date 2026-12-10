@@ -87,7 +87,7 @@ object SettingsManager {
             val country = com.v2ray.ang.core.MostRoutePolicy.country(profile.remarks, profile.server)
             if (country.isBlank()) return@mapNotNull null
             com.v2ray.ang.core.MostRouteCandidate(guid, country, profile.subscriptionId, profile.network.orEmpty(),
-                com.v2ray.ang.core.MostRoutePolicy.isBridge(profile.remarks))
+                com.v2ray.ang.core.MostRoutePolicy.isBridge(profile.remarks, profile.server))
         }
     }
 

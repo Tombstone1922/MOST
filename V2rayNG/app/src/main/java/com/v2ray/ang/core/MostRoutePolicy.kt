@@ -48,7 +48,10 @@ object MostRoutePolicy {
         return null
     }
 
-    fun isBridge(label: String) = bridgeMarker.containsMatchIn(label) || bridgeDestination(label) != null
+    fun isBridge(label: String, server: String? = null): Boolean =
+        bridgeMarker.containsMatchIn(label) || bridgeDestination(label) != null ||
+            (countryDomains.getValue("msk").containsMatchIn(server.orEmpty().lowercase(java.util.Locale.ROOT)) &&
+                country(label, server) in destinations)
 
     fun country(label: String, server: String?): String {
         bridgeDestination(label)?.let { return it }

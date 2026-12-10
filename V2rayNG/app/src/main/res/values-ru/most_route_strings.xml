@@ -33,4 +33,15 @@
     <string name="most_route_direct_hint">Прямое — VPN напрямую к серверу. Мостовое — VPN через Москву.</string>
     <string name="most_route_type_direct">Прямое</string>
     <string name="most_route_type_bridge">Мостовое</string>
+    <string name="most_country_check">Проверить страну</string>
+    <string name="most_country_check_title">Проверка подключений · %1$s</string>
+    <string name="most_country_check_progress">Проверено: %1$d из %2$d</string>
+    <string name="most_country_check_empty">Нет доступных профилей для этой страны.</string>
+    <string name="most_country_check_waiting">Ожидает проверки</string>
+    <string name="most_country_check_no_result">Результат не получен</string>
+    <string name="most_country_check_exit_unknown">Интернет доступен. Страну выхода определить не удалось.</string>
+    <string name="most_country_check_online">Интернет доступен · Выход: %1$s</string>
+    <string name="most_country_check_other_exit">Интернет доступен · Выход в другой стране: %1$s</string>
+    <string name="most_country_check_start_failed">Не удалось запустить профиль для проверки.</string>
+    <string name="most_country_check_unreachable">Не удалось выйти в интернет через этот профиль.</string>
 </resources>

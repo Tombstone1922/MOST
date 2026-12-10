@@ -14,8 +14,8 @@ android {
         applicationId = "net.h1cloud.most"
         minSdk = 24
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.5.2"
+        versionCode = 14
+        versionName = "0.5.3"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         splits {

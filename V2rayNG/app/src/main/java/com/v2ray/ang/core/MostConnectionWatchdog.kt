@@ -79,7 +79,7 @@ internal class MostConnectionWatchdog(
                         delay(5000); continue
                     }
                     val version = revision()
-                    var health = inspect(guid, SettingsManager.mostHealthPort, selection.enabled)
+                    var health = inspectMostConnection(service, guid, SettingsManager.mostHealthPort, selection.enabled)
                     ensureActive()
                     if (!allowed() || version != revision() || selection != SettingsManager.getMostRouteSelection() ||
                         MmkvManager.getSelectServer() != guid) continue
@@ -137,46 +137,46 @@ internal class MostConnectionWatchdog(
             }
         }
     }
+}
 
-    private suspend fun inspect(guid: String, port: Int, automatic: Boolean): MostConnectionHealth {
-        if (port <= 0) return MostConnectionHealth(guid, MostLinkState.UNSUPPORTED)
-        val client = OkHttpClient.Builder().proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
-            .connectTimeout(if (automatic) 3 else 4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS)
-            .callTimeout(if (automatic) 5 else 7, TimeUnit.SECONDS).build()
-        val started = System.nanoTime()
-        var lastError: Exception? = null
+internal suspend fun inspectMostConnection(context: Context, guid: String, port: Int, automatic: Boolean): MostConnectionHealth {
+    if (port <= 0) return MostConnectionHealth(guid, MostLinkState.UNSUPPORTED)
+    val client = OkHttpClient.Builder().proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", port)))
+        .connectTimeout(if (automatic) 3 else 4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS)
+        .callTimeout(if (automatic) 5 else 7, TimeUnit.SECONDS).build()
+    val started = System.nanoTime()
+    var lastError: Exception? = null
+    try {
         try {
-            try {
-                client.newCall(Request.Builder().url("https://www.cloudflare.com/cdn-cgi/trace").build()).execute().use { response ->
-                    currentCoroutineContext().ensureActive()
-                    if (response.isSuccessful) {
-                        val values = response.body.string().lineSequence().mapNotNull { line ->
-                            val at = line.indexOf('='); if (at > 0) line.substring(0, at) to line.substring(at + 1).trim() else null
-                        }.toMap()
-                        val ip = values["ip"].orEmpty()
-                        if (Utils.isPureIpAddress(ip)) return MostConnectionHealth(guid, MostLinkState.ONLINE, ip,
-                            values["loc"].orEmpty().takeIf { it.matches(Regex("[A-Z]{2}")) }.orEmpty(),
-                            (System.nanoTime() - started) / 1_000_000)
-                    }
+            client.newCall(Request.Builder().url("https://www.cloudflare.com/cdn-cgi/trace").build()).execute().use { response ->
+                currentCoroutineContext().ensureActive()
+                if (response.isSuccessful) {
+                    val values = response.body.string().lineSequence().mapNotNull { line ->
+                        val at = line.indexOf('='); if (at > 0) line.substring(0, at) to line.substring(at + 1).trim() else null
+                    }.toMap()
+                    val ip = values["ip"].orEmpty()
+                    if (Utils.isPureIpAddress(ip)) return MostConnectionHealth(guid, MostLinkState.ONLINE, ip,
+                        values["loc"].orEmpty().takeIf { it.matches(Regex("[A-Z]{2}")) }.orEmpty(),
+                        (System.nanoTime() - started) / 1_000_000)
                 }
-            } catch (cancelled: CancellationException) { throw cancelled
-            } catch (error: Exception) { lastError = error }
-            currentCoroutineContext().ensureActive()
-            try {
-                client.newCall(Request.Builder().url("https://www.gstatic.com/generate_204").build()).execute().use { response ->
-                    currentCoroutineContext().ensureActive()
-                    if (response.code == 204) return MostConnectionHealth(guid, MostLinkState.ONLINE)
-                }
-            } catch (cancelled: CancellationException) { throw cancelled
-            } catch (error: Exception) { lastError = error }
-            lastError?.let { LogUtil.e(AppConfig.TAG, "MOST forced-proxy checks failed: profile=$guid", it) }
-            val connectivity = service.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            val validated = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
-                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-            return MostConnectionHealth(guid, if (validated) MostLinkState.SERVER_UNAVAILABLE else MostLinkState.NO_INTERNET)
-        } finally {
-            client.connectionPool.evictAll()
-            client.dispatcher.executorService.shutdown()
-        }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (error: Exception) { lastError = error }
+        currentCoroutineContext().ensureActive()
+        try {
+            client.newCall(Request.Builder().url("https://www.gstatic.com/generate_204").build()).execute().use { response ->
+                currentCoroutineContext().ensureActive()
+                if (response.code == 204) return MostConnectionHealth(guid, MostLinkState.ONLINE)
+            }
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (error: Exception) { lastError = error }
+        lastError?.let { LogUtil.e(AppConfig.TAG, "MOST forced-proxy checks failed: profile=$guid", it) }
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val validated = connectivity?.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        return MostConnectionHealth(guid, if (validated) MostLinkState.SERVER_UNAVAILABLE else MostLinkState.NO_INTERNET)
+    } finally {
+        client.connectionPool.evictAll()
+        client.dispatcher.executorService.shutdown()
     }
 }
