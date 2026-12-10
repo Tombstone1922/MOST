@@ -507,6 +507,7 @@ private fun countryName(profile: ProfileItem): String = stringResource(when (Mos
     "de" -> R.string.most_de
     "pl" -> R.string.most_pl
     "fi" -> R.string.most_fi
+    "al" -> R.string.most_al
     "msk" -> R.string.most_msk
     else -> R.string.most_server
 })
@@ -523,6 +524,7 @@ private fun routeCountryName(code: String): String = stringResource(when (code) 
     "de" -> R.string.most_de
     "pl" -> R.string.most_pl
     "fi" -> R.string.most_fi
+    "al" -> R.string.most_al
     "msk" -> R.string.most_route_russia
     else -> R.string.most_server
 })

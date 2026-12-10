@@ -14,6 +14,15 @@ enum class NetworkType(val type: String) {
     HYSTERIA("hysteria");
 
     companion object {
-        fun fromString(type: String?) = entries.find { it.type == type } ?: TCP
+        fun canonicalName(type: String?): String = when (type) {
+            "raw", "", null -> TCP.type
+            "splithttp" -> XHTTP.type
+            else -> type
+        }
+
+        fun fromString(type: String?): NetworkType {
+            val canonical = canonicalName(type)
+            return entries.find { it.type == canonical } ?: TCP
+        }
     }
 }

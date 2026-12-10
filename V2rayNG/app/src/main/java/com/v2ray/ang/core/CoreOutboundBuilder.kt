@@ -339,7 +339,6 @@ object CoreOutboundBuilder {
      * @return The Server Name Indication (SNI) value to use, or null if not applicable
      */
     fun populateTransportSettings(streamSettings: OutboundBean.StreamSettingsBean, profileItem: ProfileItem): String? {
-        val transport = profileItem.network.orEmpty()
         val headerType = profileItem.headerType
         val host = profileItem.host
         val path = profileItem.path
@@ -353,7 +352,7 @@ object CoreOutboundBuilder {
         val xhttpExtra = profileItem.xhttpExtra
         val finalMask = profileItem.finalMask
         var sni: String? = null
-        streamSettings.network = transport.ifEmpty { NetworkType.TCP.type }
+        streamSettings.network = NetworkType.canonicalName(profileItem.network)
         when (streamSettings.network) {
             NetworkType.TCP.type -> {
                 val tcpSetting = OutboundBean.StreamSettingsBean.TcpSettingsBean()

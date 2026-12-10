@@ -20,21 +20,42 @@ data class MostRouteCandidate(
 
 /** Pure metadata policy. Measured exit-country checks remain in the watchdog. */
 object MostRoutePolicy {
-    val countries = listOf("nl", "de", "pl", "fi", "msk")
-    private val bridge = Regex("(?:bridge[-_ ]|(?:msk|мск|москва)\\s*(?:→|->|[-_])\\s*)(nl|de|pl|fi)(?:[^a-z]|$)", RegexOption.IGNORE_CASE)
-    fun isBridge(label: String) = bridge.containsMatchIn(label)
+    private val destinations = mapOf(
+        "nl" to "🇳🇱|нидерланд|голланд|netherlands|holland",
+        "de" to "🇩🇪|германи|germany",
+        "pl" to "🇵🇱|польш|poland",
+        "fi" to "🇫🇮|финлянд|finland",
+        "al" to "🇦🇱|албани|albania",
+    )
+    val countries = destinations.keys.toList() + "msk"
+
+    private const val TOKEN_START = "(?<![\\p{L}\\p{N}])"
+    private const val TOKEN_END = "(?![\\p{L}\\p{N}])"
+    private val foreignCountryLabels = destinations.mapValues { (code, names) ->
+        Regex("(?:$names|$TOKEN_START$code$TOKEN_END)", RegexOption.IGNORE_CASE)
+    }
+    private val moscowLabel = Regex("🇷🇺|москва|россия|russia|${TOKEN_START}(?:msk|мск)$TOKEN_END", RegexOption.IGNORE_CASE)
+    private val moscowBridgePrefix = Regex("${TOKEN_START}(?:msk|мск|москва)\\s*(?:→|->|[-_–—])\\s*", RegexOption.IGNORE_CASE)
+    private val bridgeMarker = Regex("${TOKEN_START}(?:bridge|мост(?:ов(?:ое|ой|ая|ые))?)$TOKEN_END[\\s:_–—-]*", RegexOption.IGNORE_CASE)
+    private val countryDomains = countries.associateWith { code -> Regex("(?:^|\\.)${code}\\d*(?:\\.|$)") }
+
+    private fun bridgeDestination(label: String): String? {
+        for (prefix in listOfNotNull(bridgeMarker.find(label), moscowBridgePrefix.find(label))) {
+            val destination = label.substring(prefix.range.last + 1)
+            foreignCountryLabels.entries.firstOrNull { (_, pattern) -> pattern.matchAt(destination, 0) != null }
+                ?.let { return it.key }
+        }
+        return null
+    }
+
+    fun isBridge(label: String) = bridgeMarker.containsMatchIn(label) || bridgeDestination(label) != null
+
     fun country(label: String, server: String?): String {
-        bridge.find(label)?.let { return it.groupValues[1].lowercase(java.util.Locale.ROOT) }
-        val names = listOf(
-            "nl" to "🇳🇱|нидерланд|голланд|netherlands|\\bnl\\b",
-            "de" to "🇩🇪|германи|germany|\\bde\\b",
-            "pl" to "🇵🇱|польш|poland|\\bpl\\b",
-            "fi" to "🇫🇮|финлянд|finland|\\bfi\\b",
-            "msk" to "🇷🇺|москва|россия|russia|\\bmsk\\b",
-        )
-        names.firstOrNull { Regex(it.second, RegexOption.IGNORE_CASE).containsMatchIn(label) }?.let { return it.first }
+        bridgeDestination(label)?.let { return it }
+        foreignCountryLabels.entries.firstOrNull { (_, pattern) -> pattern.containsMatchIn(label) }?.let { return it.key }
+        if (moscowLabel.containsMatchIn(label)) return "msk"
         val domain = server.orEmpty().lowercase(java.util.Locale.ROOT)
-        return countries.firstOrNull { Regex("(?:^|\\.)${it}\\d*(?:\\.|$)").containsMatchIn(domain) }.orEmpty()
+        return countryDomains.entries.firstOrNull { (_, pattern) -> pattern.containsMatchIn(domain) }?.key.orEmpty()
     }
 
     fun eligible(selection: MostRouteSelection, candidates: List<MostRouteCandidate>): List<MostRouteCandidate> =

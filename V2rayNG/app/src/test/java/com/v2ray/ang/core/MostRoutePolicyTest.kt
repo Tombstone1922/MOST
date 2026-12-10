@@ -25,6 +25,36 @@ class MostRoutePolicyTest {
     }
 
     @Test
+    fun `bridge coverage includes Albania and localized Polish and Dutch labels`() {
+        val connections = listOf(
+            Triple("bridge-al-tcp", "al", "tcp"),
+            Triple("🇦🇱 Албания · Мостовое · XHTTP", "al", "xhttp"),
+            Triple("Москва → 🇵🇱 Польша", "pl", "tcp"),
+            Triple("Мост · 🇳🇱 Нидерланды", "nl", "splithttp"),
+            Triple("🇩🇪 cross-label bridge_nl_tcp", "nl", "raw"),
+        )
+        val routes = connections.mapIndexed { index, (label, country, network) ->
+            val detected = MostRoutePolicy.country(label, "entry.msk1.example.com")
+            assertEquals(country, detected, label)
+            assertTrue(MostRoutePolicy.isBridge(label), label)
+            MostRouteCandidate(index.toString(), detected, "family", network, true)
+        }
+        val albania = MostRouteSelection(enabled = true, country = "al", groupId = "family")
+        val netherlands = albania.copy(country = "nl")
+        assertEquals(mapOf("al" to 2, "pl" to 1, "nl" to 2), MostRoutePolicy.countryCounts(routes, directOnly = false))
+        assertEquals("0", MostRoutePolicy.choose(albania, routes))
+        assertEquals("1", MostRoutePolicy.choose(albania, routes, setOf("0")))
+        assertEquals("4", MostRoutePolicy.choose(netherlands, routes))
+        assertEquals("3", MostRoutePolicy.choose(netherlands, routes, setOf("4")))
+        assertTrue(MostRoutePolicy.exitMatches("al", "AL"))
+        assertFalse(MostRoutePolicy.exitMatches("al", "RU"))
+        assertEquals("al", MostRoutePolicy.country("Direct", "entry.al2.example.com"))
+        assertEquals("al", MostRoutePolicy.country("Tirana · AL", "entry.example.com"))
+        assertFalse(MostRoutePolicy.isBridge("🇦🇱 Албания · Прямое"))
+        assertEquals("", MostRoutePolicy.country("Personal TCP", "example.com"))
+    }
+
+    @Test
     fun `automatic candidates stay inside the requested country and subscription`() {
         assertEquals(listOf("tcp", "xhttp", "grpc"), MostRoutePolicy.eligible(nl, candidates).map { it.guid })
         assertEquals(listOf("bridge"), MostRoutePolicy.eligible(nl.copy(directOnly = false), candidates).map { it.guid })
