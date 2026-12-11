@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 
@@ -8,24 +9,28 @@ namespace Most.Windows.Views;
 
 internal static class Theme
 {
-    public static readonly SolidColorBrush Background = Brush("#0C1118"), Sidebar = Brush("#101823"), Panel = Brush("#151E2A"), Input = Brush("#202D3D"),
-        Text = Brush("#F2F6FB"), Muted = Brush("#A4B3C5"), Accent = Brush("#78E4D1"), BorderColor = Brush("#2C3B4D"),
-        AccentSoft = Brush("#193936"), Warning = Brush("#F2C879");
+    public static readonly SolidColorBrush Background = Brush("#000000"), Sidebar = Brush("#0D0D0D"), Panel = Brush("#121212"), Input = Brush("#242424"),
+        Text = Brush("#F0EDEF"), Muted = Brush("#C3BFC2"), Accent = Brush("#6DE1D0"), BorderColor = Brush("#343234"),
+        AccentSoft = Brush("#254744"), Warning = Brush("#F2C879");
+
+    public static readonly Brush ConnectionBackground = new LinearGradientBrush(
+        (Color)ColorConverter.ConvertFromString("#17383A"),
+        (Color)ColorConverter.ConvertFromString("#121212"), 90);
     public static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
     public static TextBlock Label(string text, double size = 14, Brush? color = null) => new() {
         Text = text, FontSize = size, Foreground = color ?? Text, TextWrapping = TextWrapping.Wrap,
         LineHeight = size * 1.45, Margin = new Thickness(0, 0, 0, 8) };
-    public static Button Button(string text, bool primary = false)
+    public static Button Button(string text, bool primary = false, double radius = 20)
     {
         var b = new Button { Content = text, Background = primary ? Accent : Input, Foreground = primary ? Background : Text,
             Padding = new Thickness(16, 11, 16, 11), Margin = new Thickness(0, 0, 8, 8), BorderThickness = new Thickness(1),
             BorderBrush = Brushes.Transparent, FontSize = 13, FontWeight = FontWeights.SemiBold,
             Cursor = System.Windows.Input.Cursors.Hand, MinHeight = 40 };
-        b.Template = RoundedTemplate(10);
+        b.Template = RoundedTemplate(typeof(Button), radius);
         b.IsEnabledChanged += (_, _) => b.Opacity = b.IsEnabled ? 1 : .4;
         AutomationProperties.SetName(b, text); return b;
     }
-    private static ControlTemplate RoundedTemplate(double radius)
+    private static ControlTemplate RoundedTemplate(System.Type controlType, double radius)
     {
         var border = new FrameworkElementFactory(typeof(Border)); border.Name = "surface";
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
@@ -34,15 +39,51 @@ internal static class Theme
         var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
         presenter.SetBinding(FrameworkElement.MarginProperty, new Binding("Padding") { RelativeSource = RelativeSource.TemplatedParent });
         presenter.SetBinding(FrameworkElement.HorizontalAlignmentProperty, new Binding("HorizontalContentAlignment") { RelativeSource = RelativeSource.TemplatedParent });
-        presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center); border.AppendChild(presenter);
-        var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        presenter.SetValue(ContentPresenter.RecognizesAccessKeyProperty, true);
+        border.AppendChild(presenter);
+        var template = new ControlTemplate(controlType) { VisualTree = border };
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(UIElement.OpacityProperty, .84, "surface")); template.Triggers.Add(hover);
-        var pressed = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
+        var pressed = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
         pressed.Setters.Add(new Setter(UIElement.OpacityProperty, .7, "surface")); template.Triggers.Add(pressed);
         var focus = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
         focus.Setters.Add(new Setter(Border.BorderBrushProperty, Brushes.White, "surface")); template.Triggers.Add(focus);
         return template;
+    }
+    public static FrameworkElement RouteType(bool direct, System.Action<bool> onChanged)
+    {
+        var segments = new UniformGrid { Columns = 2 };
+        AutomationProperties.SetName(segments, "Тип подключения");
+
+        void AddSegment(string label, bool isDirect) {
+            var selected = direct == isDirect;
+            var radio = new RadioButton {
+                Content = label, IsChecked = selected,
+                Background = selected ? AccentSoft : Input, Foreground = selected ? Accent : Muted,
+                BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(1),
+                HorizontalContentAlignment = HorizontalAlignment.Center, Padding = new Thickness(8),
+                MinHeight = 42, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Template = RoundedTemplate(typeof(RadioButton), 19)
+            };
+            radio.Checked += (_, _) => {
+                radio.Background = AccentSoft;
+                radio.Foreground = Accent;
+                onChanged(isDirect);
+            };
+            radio.Unchecked += (_, _) => {
+                radio.Background = Input;
+                radio.Foreground = Muted;
+            };
+            segments.Children.Add(radio);
+        }
+
+        // Without a GroupName, WPF keeps this radio group local to its parent.
+        AddSegment("Прямое", true);
+        AddSegment("Мостовое", false);
+        return new Border { Background = Input, CornerRadius = new CornerRadius(22), Padding = new Thickness(3),
+            Margin = new Thickness(0, 0, 0, 14), Child = segments };
     }
     public static Button Nav(string text, string glyph)
     {
@@ -60,7 +101,7 @@ internal static class Theme
         VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden,
         Margin = new Thickness(0, 0, 0, 12) };
     public static Border Card(UIElement content) => new() { Child = content, Background = Panel,
-        CornerRadius = new CornerRadius(16), Padding = new Thickness(22), BorderBrush = BorderColor,
+        CornerRadius = new CornerRadius(24), Padding = new Thickness(22), BorderBrush = BorderColor,
         BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 16) };
     public static Border Pill(string value, bool accent = false) => new() {
         Child = new TextBlock { Text = value, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = accent ? Accent : Muted },

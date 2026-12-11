@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -43,8 +44,7 @@ public sealed class MainWindow : Window
     private string _search = "", _appSearch = "";
     private IReadOnlyList<DesktopApp> _catalog = Array.Empty<DesktopApp>();
     private List<string>? _appDraft;
-    private Border? _connectionIconSurface;
-    private TextBlock? _connectionIcon;
+    private TextBlock? _powerCaption;
     private TextBlock? _statusTitle, _statusDetail, _exit, _country, _route, _duration, _latency, _updateDetail;
     private Button? _power, _connectButton, _stopButton, _checkUpdate, _downloadUpdate, _installUpdate;
     private ProgressBar? _progress;
@@ -154,7 +154,7 @@ public sealed class MainWindow : Window
     {
         _rendering = true;
         try {
-            _connectionIconSurface = null; _connectionIcon = null;
+            _powerCaption = null;
             _content.Children.Clear(); _statusTitle = _statusDetail = _exit = _country = _route = _duration = _latency = _updateDetail = null;
             _power = _connectButton = _stopButton = _checkUpdate = _downloadUpdate = _installUpdate = null; _progress = null; _updateBanner = null;
             _shownUpdate = _model.Updates.Available?.Version;
@@ -174,57 +174,65 @@ public sealed class MainWindow : Window
     private void Home()
     {
         var connection = new StackPanel();
-        var status = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
-        _connectionIcon = new TextBlock {
-            Text = "\uE7E8", FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 21,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        };
-        _connectionIconSurface = new Border {
-            Child = _connectionIcon, Width = 48, Height = 48, CornerRadius = new CornerRadius(14),
-            Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Top
-        };
-        DockPanel.SetDock(_connectionIconSurface, Dock.Left);
-        status.Children.Add(_connectionIconSurface);
-        var statusText = new StackPanel();
-        _statusTitle = Theme.Label("", 23);
+        _statusTitle = Theme.Label("", 26);
         _statusTitle.FontWeight = FontWeights.SemiBold;
-        _statusTitle.Margin = new Thickness(0, 0, 0, 2);
+        _statusTitle.TextAlignment = TextAlignment.Center;
         AutomationProperties.SetLiveSetting(_statusTitle, AutomationLiveSetting.Polite);
-        _statusDetail = Theme.Label("", 13, Theme.Muted);
-        _statusDetail.Margin = new Thickness(0);
-        statusText.Children.Add(_statusTitle);
-        statusText.Children.Add(_statusDetail);
-        status.Children.Add(statusText);
-        connection.Children.Add(status);
+        connection.Children.Add(_statusTitle);
 
-        _power = Theme.Button("Подключить VPN", true);
-        _power.HorizontalAlignment = HorizontalAlignment.Left;
-        _power.MinWidth = 162;
-        _power.Margin = new Thickness(0, 0, 0, 18);
+        _power = Theme.Button("Подключить VPN", radius: 52);
+        _power.Width = _power.Height = 104;
+        _power.HorizontalAlignment = HorizontalAlignment.Center;
+        _power.Padding = new Thickness(0);
+        _power.Margin = new Thickness(0, 12, 0, 12);
+        // Keep the readable action outside the glyph button and expose the same name to UI Automation.
+        _power.FontFamily = new FontFamily("Segoe MDL2 Assets");
+        _power.FontSize = 39;
+        _power.Content = "\uE7E8";
         _power.Click += async (_, _) => { if (_model.Connection.HasSession) await StopAsync(); else await ConnectAsync(); };
         connection.Children.Add(_power);
-        connection.Children.Add(new Border {
-            Height = 1, Background = Theme.BorderColor, Margin = new Thickness(0, 0, 0, 15)
-        });
-        connection.Children.Add(Theme.Label("Маршрут", 13, Theme.Muted));
-        _route = Theme.Label("", 14);
-        connection.Children.Add(_route);
+
+        _powerCaption = Theme.Label("", 16, Theme.Accent);
+        _powerCaption.FontWeight = FontWeights.SemiBold;
+        _powerCaption.TextAlignment = TextAlignment.Center;
+        connection.Children.Add(_powerCaption);
+        _statusDetail = Theme.Label("", 13, Theme.Muted);
+        _statusDetail.TextAlignment = TextAlignment.Center;
+        _statusDetail.Margin = new Thickness(0, 0, 0, 16);
+        connection.Children.Add(_statusDetail);
+
+        var route = new DockPanel { LastChildFill = true };
         var servers = Theme.Button("Все подключения");
-        servers.HorizontalAlignment = HorizontalAlignment.Left;
-        servers.Margin = new Thickness(0);
+        servers.Margin = new Thickness(12, 0, 0, 0);
+        servers.VerticalAlignment = VerticalAlignment.Center;
         servers.Click += (_, _) => Navigate(1);
-        connection.Children.Add(servers);
+        DockPanel.SetDock(servers, Dock.Right);
+        route.Children.Add(servers);
 
-        _content.Children.Add(Theme.AdaptiveColumns(Theme.Card(connection), Theme.Card(QuickCountries())));
-
-        var stats = new Grid();
-        for (var i = 0; i < 4; i++) stats.ColumnDefinitions.Add(new ColumnDefinition {
-            Width = new GridLength(i == 1 ? 1.65 : 1, GridUnitType.Star)
+        var routeSummary = new StackPanel();
+        routeSummary.Children.Add(Theme.Label("Текущий маршрут", 12, Theme.Muted));
+        _route = Theme.Label("", 14);
+        _route.Margin = new Thickness(0);
+        routeSummary.Children.Add(_route);
+        route.Children.Add(routeSummary);
+        connection.Children.Add(new Border {
+            Child = route, Background = Theme.Panel, CornerRadius = new CornerRadius(18),
+            BorderBrush = Theme.BorderColor, BorderThickness = new Thickness(1), Padding = new Thickness(15)
         });
-        _country = Stat(stats, 0, "Страна выхода");
-        _exit = Stat(stats, 1, "IP-адрес");
-        _duration = Stat(stats, 2, "Время сеанса");
-        _latency = Stat(stats, 3, "Отклик");
+
+        var hero = Theme.Card(connection);
+        hero.Background = Theme.ConnectionBackground;
+        _content.Children.Add(Theme.AdaptiveColumns(hero, Theme.Card(QuickCountries())));
+
+        var stats = new UniformGrid { Columns = 2 };
+        stats.SizeChanged += (_, e) => {
+            var columns = e.NewSize.Width >= 640 ? 4 : 2;
+            if (stats.Columns != columns) stats.Columns = columns;
+        };
+        _country = Stat(stats, "Страна выхода");
+        _exit = Stat(stats, "IP-адрес");
+        _duration = Stat(stats, "Время сеанса");
+        _latency = Stat(stats, "Отклик");
         _content.Children.Add(Theme.Card(stats));
 
         var update = new DockPanel(); var open = Theme.Button("Посмотреть", true); open.Margin = new Thickness(10, 0, 0, 0);
@@ -232,16 +240,18 @@ public sealed class MainWindow : Window
         update.Children.Add(Theme.Label("Доступно обновление MOST. Посмотрите, что нового.", 13));
         _updateBanner = Theme.Card(update); _updateBanner.Background = Theme.AccentSoft; _content.Children.Add(_updateBanner);
     }
-    private static TextBlock Stat(Grid grid, int column, string title)
+    private static TextBlock Stat(Panel grid, string title)
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 0, column < 3 ? 12 : 0, 0) };
+        var panel = new StackPanel { Margin = new Thickness(4) };
         panel.Children.Add(Theme.Label(title, 12, Theme.Muted));
         var value = Theme.Label("—", 16);
         value.FontWeight = FontWeights.SemiBold;
         value.Margin = new Thickness(0);
         panel.Children.Add(value);
-        Grid.SetColumn(panel, column);
-        grid.Children.Add(panel);
+        grid.Children.Add(new Border {
+            Background = Theme.Sidebar, CornerRadius = new CornerRadius(14),
+            Child = panel, Padding = new Thickness(10), Margin = new Thickness(4)
+        });
         return value;
     }
     private sealed record Choice(string Id, string Title) { public override string ToString() => Title; }
@@ -268,29 +278,37 @@ public sealed class MainWindow : Window
         var groupId = _model.State.AutoCountry ? _model.State.AutoGroupId : _model.State.GroupFilter;
         var picker = GroupPicker(groupId, false); box.Children.Add(picker);
         box.Children.Add(Theme.Label("Тип подключения", 13, Theme.Muted));
-        var routeType = Theme.Combo();
-        routeType.Margin = new Thickness(0, 0, 0, 14);
-        routeType.Items.Add("Через мост");
-        routeType.Items.Add("Напрямую");
-        routeType.SelectedIndex = _model.State.DirectRoutes ? 1 : 0;
-        AutomationProperties.SetName(routeType, "Тип подключения");
-        box.Children.Add(routeType);
-        var countries = new WrapPanel();
+        var isDirect = _model.State.DirectRoutes;
+        var countries = new UniformGrid { Columns = 2 };
+        box.Children.Add(Theme.RouteType(isDirect, selected => { isDirect = selected; Populate(); }));
         var hint = Theme.Label("", 13, Theme.Muted);
         hint.Margin = new Thickness(0, 6, 0, 0);
         void Populate() {
             countries.Children.Clear();
             var group = (picker.SelectedItem as Choice)?.Id ?? "";
-            var direct = routeType.SelectedIndex == 1;
+            var direct = isDirect;
             var codes = _model.State.Profiles.Where(p => p.GroupId == group && p.IsBridge != direct && p.Country.Length > 0)
                 .Select(p => p.Country).Distinct().OrderBy(c => c).ToArray();
             foreach (var code in codes) {
-                var total = RoutePolicy.Candidates(_model.State, group, code, direct).Count;
+                var total = _model.State.Profiles.Count(p => p.GroupId == group && p.Country == code && p.IsBridge != direct);
                 var active = _model.State.AutoCountry && _model.State.AutoCountryCode == code && _model.State.AutoGroupId == group && _model.State.AutoDirect == direct;
-                var button = Theme.Button(RoutePolicy.CountryName(code));
-                button.MinWidth = 124;
-                if (active) { button.Background = Theme.AccentSoft; button.Foreground = Theme.Accent; button.BorderBrush = Theme.Accent; }
-                button.ToolTip = $"Автоподбор · подключений: {total}"; button.IsEnabled = !_busy;
+                var name = RoutePolicy.CountryName(code);
+                var button = Theme.Button(name, radius: 17);
+                button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                button.BorderBrush = active ? Theme.Accent : Theme.BorderColor;
+                button.Background = active ? Theme.AccentSoft : Theme.Sidebar;
+                var info = new StackPanel();
+                var countryName = Theme.Label(name, 14, active ? Theme.Accent : Theme.Text);
+                countryName.FontWeight = FontWeights.SemiBold;
+                countryName.Margin = new Thickness(0, 0, 0, 2);
+                info.Children.Add(countryName);
+                var count = Theme.Label($"Подключений: {total}", 12, Theme.Muted);
+                count.Margin = new Thickness(0);
+                info.Children.Add(count);
+                button.Content = info;
+                AutomationProperties.SetName(button, $"{name}, подключений: {total}");
+                if (active) AutomationProperties.SetItemStatus(button, "Выбрано");
+                button.IsEnabled = !_busy;
                 button.Click += async (_, _) => await RunAsync(() => _model.ChooseCountryAsync(group, code, direct, _lifetime.Token));
                 countries.Children.Add(button);
             }
@@ -298,7 +316,6 @@ public sealed class MainWindow : Window
                 : "При сбое MOST попробует другое соединение в выбранной стране.";
         }
         picker.SelectionChanged += (_, _) => Populate();
-        routeType.SelectionChanged += (_, _) => Populate();
         Populate();
         box.Children.Add(countries);
         box.Children.Add(hint);
@@ -322,8 +339,6 @@ public sealed class MainWindow : Window
     {
         var status = _model.Connection.Status; var connection = _model.Connection;
         if (_statusTitle != null) _statusTitle.Text = status.Title;
-        if (_connectionIconSurface != null) _connectionIconSurface.Background = status.Active ? Theme.AccentSoft : Theme.Input;
-        if (_connectionIcon != null) _connectionIcon.Foreground = status.Active ? Theme.Accent : status.Busy ? Theme.Warning : Theme.Muted;
         if (_statusDetail != null) _statusDetail.Text = status.Detail;
         if (_exit != null) _exit.Text = status.Ip.Length > 0 ? status.Ip : "—";
         if (_country != null) {
@@ -345,12 +360,14 @@ public sealed class MainWindow : Window
         if (_connectButton != null) { _connectButton.IsEnabled = !_busy && _model.State.Selected != null; _connectButton.Content = connection.HasSession ? "Переподключить" : "Подключить"; }
         if (_stopButton != null) { _stopButton.IsEnabled = connection.HasSession; _stopButton.Visibility = connection.HasSession ? Visibility.Visible : Visibility.Collapsed; }
         if (_power != null) {
-            var action = connection.HasSession ? "Отключить VPN" : "Подключить VPN";
-            _power.Content = action;
+            var action = !connection.HasSession ? "Подключить VPN" : status.Busy ? "Отменить подключение" : "Отключить VPN";
             _power.IsEnabled = connection.HasSession || (!_busy && _model.State.Selected != null);
-            _power.Background = connection.HasSession ? Theme.Input : Theme.Accent;
-            _power.Foreground = connection.HasSession ? Theme.Text : Theme.Background;
+            _power.Background = status.Active ? Theme.Accent : Theme.Input;
+            _power.Foreground = status.Active ? Theme.Background : status.Busy ? Theme.Warning : Theme.Accent;
+            _power.BorderBrush = status.Busy ? Theme.Warning : Theme.Accent;
             AutomationProperties.SetName(_power, action);
+            _power.ToolTip = action;
+            if (_powerCaption != null) _powerCaption.Text = action;
         }
         _sideStatus.Text = status.Active ? "●  VPN подключён" : status.Busy ? "●  Подключение…" : "○  Не подключено";
         _sideStatus.Foreground = status.Active ? Theme.Accent : Theme.Muted;
