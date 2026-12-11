@@ -16,6 +16,7 @@ public static class Program
         if (!first) { MessageBox.Show("MOST уже запущен. Найдите его окно или значок в области уведомлений.", "MOST"); return; }
         NativeCore.PrepareConsole();
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MOST;component/Views/Controls.xaml", UriKind.Relative) });
         app.DispatcherUnhandledException += (_, e) => {
             MessageBox.Show("Не удалось выполнить операцию. Настройки подключения в сообщение не включены.\n" + e.Exception.GetType().Name, "MOST", MessageBoxButton.OK, MessageBoxImage.Warning);
             e.Handled = true;

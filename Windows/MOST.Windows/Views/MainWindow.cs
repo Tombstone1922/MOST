@@ -53,7 +53,6 @@ public sealed class MainWindow : Window
 
     public MainWindow()
     {
-        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MOST;component/Views/Controls.xaml", UriKind.Relative) });
         Title = "MOST"; Width = 1180; Height = 820; MinWidth = 840; MinHeight = 620;
         Background = Theme.Background; Foreground = Theme.Text; FontFamily = new FontFamily("Segoe UI"); FontSize = 14;
         UseLayoutRounding = true;

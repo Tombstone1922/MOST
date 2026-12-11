@@ -26,7 +26,6 @@ public sealed class ImportWindow : Window
         Title = "Добавить в MOST"; Width = 620; Height = 620; MinHeight = 440; MinWidth = 440;
         Background = Theme.Background; Foreground = Theme.Text; FontFamily = new System.Windows.Media.FontFamily("Segoe UI");
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MOST;component/Views/Controls.xaml", UriKind.Relative) });
         var panel = new StackPanel { Margin = new Thickness(24) };
         Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         panel.Children.Add(Theme.Label("Добавить подключение", 25));

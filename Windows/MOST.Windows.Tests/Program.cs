@@ -128,4 +128,5 @@ try {
     Check(restored.DeviceId == state.DeviceId && restored.Profiles.Count == 3, "DPAPI state roundtrip and stable HWID");
     Check(!System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(storePath)).Contains(id), "credentials not plaintext on disk");
 } finally { File.Delete(storePath); }
+ScrollThemeTest.Verify(Check);
 Console.WriteLine($"MOST Windows: {count} focused assertions passed.");
