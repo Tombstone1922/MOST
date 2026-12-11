@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -31,7 +32,15 @@ public sealed class MainWindow : Window
     private readonly TextBlock _pageLabel = Theme.Label("MOST", 25);
     private Border? _pendingBanner;
     private Button? _applyChanges;
-    private ListBox? _serverList;
+    private readonly List<ListBox> _serverLists = new();
+    private readonly DockPanel _main;
+    private readonly Dictionary<string, ProfileDiagnostics.Result> _profileResults = new();
+    private CancellationTokenSource? _profileCheck;
+    private Task? _profileCheckTask;
+    private Button? _checkProfiles;
+    private TextBlock? _checkProgress;
+    private string _checkSummary = "";
+    private bool _wideServerLayout;
     private Button? _serverConnect, _serverFavorite;
     private string _serverViewKey = "";
     private readonly Forms.NotifyIcon _tray;
@@ -80,7 +89,7 @@ public sealed class MainWindow : Window
             button.Click += (_, _) => Navigate(_navPages[index]); navigation.Children.Add(button); _nav.Add(button);
         }
         side.Children.Add(navigation);
-        var main = new DockPanel { Margin = new Thickness(24, 23, 24, 24), MaxWidth = 1160, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var main = _main = new DockPanel { Margin = new Thickness(24, 23, 24, 24), MaxWidth = 1160, HorizontalAlignment = HorizontalAlignment.Stretch };
         Grid.SetColumn(main, 1); grid.Children.Add(main);
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 20) };
         var add = Theme.Button("Добавить подписку");
@@ -108,13 +117,16 @@ public sealed class MainWindow : Window
         trayMenu.Items.Add("Отключить VPN", null, (_, _) => Dispatcher.InvokeAsync(async () => await StopAsync()));
         trayMenu.Items.Add("Проверить обновления", null, (_, _) => Dispatcher.InvokeAsync(async () => { Restore(); Navigate(6); await _model.Updates.CheckAsync(_lifetime.Token); }));
         trayMenu.Items.Add("Выход", null, (_, _) => Dispatcher.Invoke(Close)); _tray.ContextMenuStrip = trayMenu;
-        _model.Changed += () => Dispatcher.InvokeAsync(() => { if (!_closing) { if (_page == 1 && _serverList != null && _serverViewKey == ServerViewKey()) UpdateServerSelection(); else Render(); } });
+        _model.Changed += () => Dispatcher.InvokeAsync(() => { if (!_closing) { if (_page == 1 && _serverLists.Count > 0 && _serverViewKey == ServerViewKey()) UpdateServerSelection(); else Render(); } });
         _model.Connection.Changed += _ => Dispatcher.InvokeAsync(() => { if (!_closing) UpdateStatus(); });
         _model.Updates.Changed += () => Dispatcher.InvokeAsync(() => {
             if (_closing) return;
             if (_shownUpdate != _model.Updates.Available?.Version && _page is 0 or 6) Render();
             else UpdateStatus();
         });
+        SizeChanged += (_, _) => RefreshServerLayout();
+        StateChanged += (_, _) => RefreshServerLayout();
+        DpiChanged += (_, _) => RefreshServerLayout();
         _clock.Tick += (_, _) => UpdateStatus(); _clock.Start();
         Loaded += async (_, _) => {
             await RunAsync(async () => { await _model.InitializeAsync(_lifetime.Token); Render(); });
@@ -125,7 +137,7 @@ public sealed class MainWindow : Window
             if (_closing) return;
             _closing = true; Notice("Завершаем соединение…"); _clock.Stop();
             _lifetime.Cancel(); _connect?.Cancel();
-            try { await _model.StopAsync(); if (_updateLoop != null) await _updateLoop; }
+            try { if (_profileCheckTask != null) await _profileCheckTask; await _model.StopAsync(); if (_updateLoop != null) await _updateLoop; }
             catch (OperationCanceledException) { }
             catch (Exception) { }
             _allowClose = true; _tray.Dispose(); Close();
@@ -133,6 +145,12 @@ public sealed class MainWindow : Window
         Render();
     }
     private void Navigate(int page) { _page = page; Render(); }
+    private bool IsWideServerLayout() =>
+        WindowState == WindowState.Maximized && ActualWidth * VisualTreeHelper.GetDpi(this).DpiScaleX >= 1600;
+    private void RefreshServerLayout()
+    {
+        if (_page == 1 && _wideServerLayout != IsWideServerLayout()) Render();
+    }
     private void Restore() { Show(); WindowState = WindowState.Normal; Activate(); }
     private void Notice(string text) { _notice.Text = text; _notice.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible; }
     private async Task RunAsync(Func<Task> action)
@@ -157,7 +175,11 @@ public sealed class MainWindow : Window
             _content.Children.Clear(); _statusTitle = _statusDetail = _exit = _country = _route = _duration = _latency = _updateDetail = null;
             _power = _connectButton = _stopButton = _checkUpdate = _downloadUpdate = _installUpdate = null; _progress = null; _updateBanner = null;
             _shownUpdate = _model.Updates.Available?.Version;
-            _serverList = null; _serverConnect = _serverFavorite = null;
+            _serverLists.Clear();
+            _serverConnect = _serverFavorite = _checkProfiles = null;
+            _checkProgress = null;
+            _wideServerLayout = _page == 1 && IsWideServerLayout();
+            _main.MaxWidth = _wideServerLayout ? 1800 : 1160;
             var active = _page is 3 or 7 or 8 ? 8 : _page is 5 or 6 ? 4 : _page;
             for (var i = 0; i < _nav.Count; i++) { _nav[i].Background = _navPages[i] == active ? Theme.AccentSoft : Brushes.Transparent; _nav[i].Foreground = _navPages[i] == active ? Theme.Accent : Theme.Muted; }
             _pageLabel.Text = _page switch { 0 => "Главная", 1 => "Подключения", 2 => "Подписки", 3 or 7 or 8 => "Правила подключения", 5 or 6 or 4 => "Настройки MOST", _ => "MOST" };
@@ -326,6 +348,10 @@ public sealed class MainWindow : Window
     }
     private async Task ConnectAsync()
     {
+        if (_profileCheck != null) {
+            Notice("Сначала завершите или отмените проверку подключений.");
+            return;
+        }
         await RunAsync(async () => {
             _connect?.Cancel(); _connect?.Dispose(); _connect = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
             await _model.ConnectAsync(_connect.Token); _page = 0; Render();
@@ -396,38 +422,193 @@ public sealed class MainWindow : Window
         foreach (var code in new[] { "", "al", "de", "nl", "pl", "msk", "fi" }) countries.Items.Add(new Choice(code, code.Length == 0 ? "Все страны" : RoutePolicy.CountryName(code)));
         countries.SelectedItem = countries.Items.Cast<Choice>().FirstOrDefault(c => c.Id == _model.State.CountryFilter) ?? countries.Items[0];
         AutomationProperties.SetName(countries, "Страна"); row.Children.Add(countries); controls.Children.Add(row);
-        var options = new WrapPanel(); var direct = Theme.Check("Прямые подключения", _model.State.DirectRoutes); direct.Margin = new Thickness(0, 6, 24, 13);
-        var favorites = Theme.Check("Только избранное", _favoritesOnly); options.Children.Add(direct); options.Children.Add(favorites); controls.Children.Add(options);
+        var options = new WrapPanel();
+        var direct = Theme.Check("Прямые подключения", _model.State.DirectRoutes);
+        direct.Margin = new Thickness(0, 6, 24, 13);
+        if (!_wideServerLayout) options.Children.Add(direct);
+        var favorites = Theme.Check("Только избранное", _favoritesOnly);
+        options.Children.Add(favorites);
+        controls.Children.Add(options);
         controls.Children.Add(Theme.Label("Найти подключение", 13, Theme.Muted));
-        var search = Theme.TextInput(_search); AutomationProperties.SetName(search, "Поиск сервера"); search.ToolTip = "Найти сервер по названию"; controls.Children.Add(search);
-        var list = new ListBox { Background = Theme.Panel, Foreground = Theme.Text, BorderThickness = new Thickness(0),
-            MinHeight = 200, MaxHeight = 330, Margin = new Thickness(0, 0, 0, 14), FontSize = 14, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        var factory = new FrameworkElementFactory(typeof(StackPanel)); factory.SetValue(FrameworkElement.MarginProperty, new Thickness(12));
-        var title = new FrameworkElementFactory(typeof(TextBlock)); title.SetBinding(TextBlock.TextProperty, new Binding("FriendlyName")); title.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold); factory.AppendChild(title);
-        var detail = new FrameworkElementFactory(typeof(TextBlock)); detail.SetBinding(TextBlock.TextProperty, new Binding("Name")); detail.SetValue(TextBlock.ForegroundProperty, Theme.Muted); detail.SetValue(TextBlock.FontSizeProperty, 12.0); detail.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap); factory.AppendChild(detail);
-        list.ItemTemplate = new DataTemplate { VisualTree = factory };
-        var count = Theme.Label("", 12, Theme.Muted);
-        void Populate() {
-            list.ItemsSource = RoutePolicy.Filter(_model.State, _search).Where(p => !_favoritesOnly || _model.State.Favorites.Contains(p.Id)).ToArray();
-            list.SelectedItem = list.Items.Cast<Profile>().FirstOrDefault(p => p.Id == _model.State.SelectedId);
-            _serverViewKey = ServerViewKey();
-            count.Text = list.Items.Count == 0 ? "Ничего не найдено. Попробуйте другой фильтр или обновите подписку." : $"Доступно подключений: {list.Items.Count}";
+        var search = Theme.TextInput(_search);
+        AutomationProperties.SetName(search, "Поиск сервера");
+        controls.Children.Add(search);
+
+        var check = Theme.Button("Проверить все соединения");
+        check.Click += async (_, _) => {
+            if (_profileCheck != null) {
+                _profileCheck.Cancel();
+                return;
+            }
+            var operation = CheckProfilesAsync();
+            _profileCheckTask = operation;
+            await operation;
+            if (ReferenceEquals(_profileCheckTask, operation)) _profileCheckTask = null;
+        };
+        _checkProfiles = check;
+        _checkProgress = Theme.Label("", 13, Theme.Muted);
+        var toolbar = new WrapPanel();
+        toolbar.Children.Add(check);
+        toolbar.Children.Add(_checkProgress);
+        controls.Children.Add(toolbar);
+
+        (StackPanel Panel, ListBox List, TextBlock Count) CreateColumn(string name)
+        {
+            var panel = new StackPanel();
+            if (name.Length > 0) {
+                var heading = Theme.Label(name, 19);
+                heading.FontWeight = FontWeights.SemiBold;
+                AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+                panel.Children.Add(heading);
+            }
+            var count = Theme.Label("", 12, Theme.Muted);
+            panel.Children.Add(count);
+            var list = new ListBox {
+                Background = Theme.Panel, Foreground = Theme.Text, BorderThickness = new Thickness(0),
+                MinHeight = 200, MaxHeight = _wideServerLayout ? Math.Max(330, ActualHeight - 360) : 330,
+                Margin = new Thickness(0, 0, 0, 14), FontSize = 14, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                ItemTemplate = ServerRowTemplate(),
+            };
+            AutomationProperties.SetName(list, name.Length == 0 ? "Подключения" : name);
+            list.SelectionChanged += async (_, _) => {
+                if (!_rendering && list.SelectedItem is ServerRow selected)
+                    await RunAsync(() => _model.SelectAsync(selected.Profile.Id, _lifetime.Token));
+            };
+            _serverLists.Add(list);
+            panel.Children.Add(list);
+            return (panel, list, count);
         }
-        Populate(); controls.Children.Add(count); controls.Children.Add(list);
-        async Task Filter() { if (_rendering) return; await RunAsync(() => _model.FiltersAsync((groups.SelectedItem as Choice)?.Id ?? "", ((Choice)countries.SelectedItem).Id, direct.IsChecked == true, _lifetime.Token)); }
-        groups.SelectionChanged += async (_, _) => await Filter(); countries.SelectionChanged += async (_, _) => await Filter();
-        direct.Checked += async (_, _) => await Filter(); direct.Unchecked += async (_, _) => await Filter();
-        favorites.Checked += (_, _) => { _favoritesOnly = true; _rendering = true; try { Populate(); } finally { _rendering = false; } };
-        favorites.Unchecked += (_, _) => { _favoritesOnly = false; _rendering = true; try { Populate(); } finally { _rendering = false; } };
-        search.TextChanged += (_, _) => { _search = search.Text; _rendering = true; try { Populate(); } finally { _rendering = false; } };
-        list.SelectionChanged += async (_, _) => { if (!_rendering && list.SelectedItem is Profile selected) await RunAsync(() => _model.SelectAsync(selected.Id, _lifetime.Token)); };
-        var actions = new WrapPanel(); var connect = Theme.Button("Подключить", true); connect.IsEnabled = !_busy && list.SelectedItem != null;
-        connect.Click += async (_, _) => await ConnectAsync(); actions.Children.Add(connect);
-        var star = Theme.Button(_model.State.Favorites.Contains(_model.State.SelectedId) ? "★ Убрать из избранного" : "☆ В избранное"); star.IsEnabled = !_busy && list.SelectedItem != null;
-        star.Click += async (_, _) => { if (list.SelectedItem is Profile p) await RunAsync(() => _model.FavoriteAsync(p.Id, _lifetime.Token)); }; actions.Children.Add(star);
-        controls.Children.Add(actions); _content.Children.Add(Theme.Card(controls));
-        _serverList = list; _serverConnect = connect; _serverFavorite = star; _serverViewKey = ServerViewKey();
+
+        var first = CreateColumn(_wideServerLayout ? "Прямые" : "");
+        var second = _wideServerLayout ? CreateColumn("Мостовые") : first;
+        controls.Children.Add(_wideServerLayout ? Theme.Columns(first.Panel, second.Panel) : first.Panel);
+
+        void Populate()
+        {
+            var previous = _rendering;
+            _rendering = true;
+            try {
+                var profiles = FilteredServers();
+                if (_wideServerLayout) {
+                    UpdateColumn(first, profiles.Where(p => !p.IsBridge));
+                    UpdateColumn(second, profiles.Where(p => p.IsBridge));
+                } else UpdateColumn(first, profiles);
+                _serverViewKey = ServerViewKey();
+                UpdateServerSelection();
+            } finally { _rendering = previous; }
+        }
+
+        void UpdateColumn((StackPanel Panel, ListBox List, TextBlock Count) column, IEnumerable<Profile> profiles)
+        {
+            var rows = profiles.Select(profile => new ServerRow(profile, _profileResults.GetValueOrDefault(profile.Id))).ToArray();
+            column.List.ItemsSource = rows;
+            column.Count.Text = rows.Length == 0 ? "Нет подключений" : $"Подключений: {rows.Length}";
+        }
+
+        async Task Filter()
+        {
+            if (_rendering) return;
+            await RunAsync(() => _model.FiltersAsync(
+                (groups.SelectedItem as Choice)?.Id ?? "", ((Choice)countries.SelectedItem).Id,
+                direct.IsChecked == true, _lifetime.Token));
+        }
+        groups.SelectionChanged += async (_, _) => await Filter();
+        countries.SelectionChanged += async (_, _) => await Filter();
+        direct.Checked += async (_, _) => await Filter();
+        direct.Unchecked += async (_, _) => await Filter();
+        favorites.Checked += (_, _) => { _favoritesOnly = true; Populate(); };
+        favorites.Unchecked += (_, _) => { _favoritesOnly = false; Populate(); };
+        search.TextChanged += (_, _) => { _search = search.Text; Populate(); };
+
+        var actions = new WrapPanel();
+        var connect = Theme.Button("Подключить", true);
+        connect.Click += async (_, _) => await ConnectAsync();
+        actions.Children.Add(connect);
+        var star = Theme.Button("В избранное");
+        star.Click += async (_, _) => {
+            if (_serverLists.Select(list => list.SelectedItem).OfType<ServerRow>().FirstOrDefault() is { } selected)
+                await RunAsync(() => _model.FavoriteAsync(selected.Profile.Id, _lifetime.Token));
+        };
+        actions.Children.Add(star);
+        controls.Children.Add(actions);
+        _content.Children.Add(Theme.Card(controls));
+        _serverConnect = connect;
+        _serverFavorite = star;
+        Populate();
     }
+
+    private static DataTemplate ServerRowTemplate()
+    {
+        var row = new FrameworkElementFactory(typeof(StackPanel));
+        row.SetValue(FrameworkElement.MarginProperty, new Thickness(12));
+        var title = new FrameworkElementFactory(typeof(TextBlock));
+        title.SetBinding(TextBlock.TextProperty, new Binding("Profile.FriendlyName"));
+        title.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        row.AppendChild(title);
+        var detail = new FrameworkElementFactory(typeof(TextBlock));
+        detail.SetBinding(TextBlock.TextProperty, new Binding("Profile.Name"));
+        detail.SetValue(TextBlock.ForegroundProperty, Theme.Muted);
+        detail.SetValue(TextBlock.FontSizeProperty, 12.0);
+        detail.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        row.AppendChild(detail);
+        var diagnostic = new FrameworkElementFactory(typeof(TextBlock));
+        diagnostic.SetBinding(TextBlock.TextProperty, new Binding(nameof(ServerRow.CheckText)));
+        diagnostic.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(ServerRow.CheckColor)));
+        diagnostic.SetBinding(UIElement.VisibilityProperty, new Binding(nameof(ServerRow.CheckVisibility)));
+        diagnostic.SetValue(TextBlock.FontSizeProperty, 12.0);
+        row.AppendChild(diagnostic);
+        return new DataTemplate { VisualTree = row };
+    }
+
+    private sealed class ServerRow(Profile profile, ProfileDiagnostics.Result? result) : INotifyPropertyChanged
+    {
+        private ProfileDiagnostics.Result? _result = result;
+        public Profile Profile { get; } = profile;
+        public string CheckText => _result?.Summary ?? "";
+        public Brush CheckColor => _result?.Available == true ? Theme.Accent : Theme.Warning;
+        public Visibility CheckVisibility => _result == null ? Visibility.Collapsed : Visibility.Visible;
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public void SetResult(ProfileDiagnostics.Result? value)
+        {
+            _result = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
+        }
+    }
+
+    private async Task CheckProfilesAsync()
+    {
+        if (_busy || _closing || _model.Connection.HasSession) return;
+        var profiles = ProfilesForCheck().ToArray();
+        if (profiles.Length == 0) return;
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _profileCheck = request;
+        var completed = 0;
+        var available = 0;
+        foreach (var profile in profiles) _profileResults.Remove(profile.Id);
+        foreach (var row in VisibleServerRows()) row.SetResult(_profileResults.GetValueOrDefault(row.Profile.Id));
+        _checkSummary = $"Проверено: 0 из {profiles.Length}";
+        UpdateServerSelection();
+        try {
+            await ProfileDiagnostics.CheckAsync(profiles, result => Dispatcher.InvokeAsync(() => {
+                if (request.IsCancellationRequested || _closing) return;
+                _profileResults[result.ProfileId] = result;
+                foreach (var row in VisibleServerRows().Where(row => row.Profile.Id == result.ProfileId)) row.SetResult(result);
+                completed++;
+                if (result.Available) available++;
+                _checkSummary = $"Проверено: {completed} из {profiles.Length} · доступно: {available}";
+                if (_checkProgress != null) _checkProgress.Text = _checkSummary;
+            }).Task, request.Token);
+        } catch (OperationCanceledException) when (request.IsCancellationRequested) {
+            _checkSummary = $"Проверка отменена · проверено: {completed} из {profiles.Length}";
+        } catch (Exception error) {
+            _checkSummary = error is UserError ? error.Message : "Не удалось запустить проверку соединений.";
+        } finally {
+            _profileCheck = null;
+            if (!_closing) UpdateServerSelection();
+        }
+    }
+
     private void Subscriptions()
     {
         Heading("Ваши подписки", "Все направления в одном месте. Назовите подписки так, как удобно вам.");
@@ -585,19 +766,44 @@ public sealed class MainWindow : Window
         if (dialog.ShowDialog() == true) { Navigate(0); Notice("Подписка или подключения добавлены."); }
         await Task.CompletedTask;
     }
+    private IEnumerable<Profile> FilteredServers() =>
+        RoutePolicy.Filter(_model.State, _search, bothRouteTypes: _wideServerLayout)
+            .Where(profile => !_favoritesOnly || _model.State.Favorites.Contains(profile.Id));
+
+    private IEnumerable<Profile> ProfilesForCheck() =>
+        _model.State.Profiles.Where(profile => _model.State.GroupFilter.Length == 0 || profile.GroupId == _model.State.GroupFilter);
+
+    private IEnumerable<ServerRow> VisibleServerRows() => _serverLists.SelectMany(list => list.Items.OfType<ServerRow>());
+
     private string ServerViewKey() => string.Join("|", _model.State.GroupFilter, _model.State.CountryFilter, _model.State.DirectRoutes, _search, _favoritesOnly,
-        string.Join(";", RoutePolicy.Filter(_model.State, _search).Where(p => !_favoritesOnly || _model.State.Favorites.Contains(p.Id)).Select(p => p.Id + p.Name)));
+        string.Join(";", FilteredServers().Select(p => p.Id + p.Name)));
+
     private void UpdateServerSelection()
     {
-        if (_serverList == null) return;
-        var previous = _rendering; _rendering = true;
-        try { _serverList.SelectedItem = _serverList.Items.Cast<Profile>().FirstOrDefault(p => p.Id == _model.State.SelectedId); }
-        finally { _rendering = previous; }
-        if (_serverConnect != null) _serverConnect.IsEnabled = !_busy && _serverList.SelectedItem != null;
+        if (_serverLists.Count == 0) return;
+        var previous = _rendering;
+        _rendering = true;
+        try {
+            foreach (var list in _serverLists)
+                list.SelectedItem = list.Items.OfType<ServerRow>().FirstOrDefault(row => row.Profile.Id == _model.State.SelectedId);
+        } finally { _rendering = previous; }
+        var selected = _serverLists.Any(list => list.SelectedItem != null);
+        if (_serverConnect != null) _serverConnect.IsEnabled = !_busy && selected && _profileCheck == null;
         if (_serverFavorite != null) {
-            _serverFavorite.IsEnabled = !_busy && _serverList.SelectedItem != null;
+            _serverFavorite.IsEnabled = !_busy && selected;
             _serverFavorite.Content = _model.State.Favorites.Contains(_model.State.SelectedId) ? "Убрать из избранного" : "В избранное";
         }
+        if (_checkProfiles != null) {
+            var action = _profileCheck == null ? "Проверить все соединения" : "Отменить проверку";
+            _checkProfiles.Content = action;
+            AutomationProperties.SetName(_checkProfiles, action);
+            _checkProfiles.IsEnabled = _profileCheck != null || (!_busy && !_model.Connection.HasSession && ProfilesForCheck().Any());
+            ToolTipService.SetShowOnDisabled(_checkProfiles, true);
+            _checkProfiles.ToolTip = _model.Connection.HasSession
+                ? "Отключите VPN, чтобы проверить профили по отдельности."
+                : "Проверяются прямые и мостовые профили выбранной подписки.";
+        }
+        if (_checkProgress != null) _checkProgress.Text = _checkSummary;
     }
     private void BackToRules()
     {

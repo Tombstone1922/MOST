@@ -38,9 +38,9 @@ internal static class NativeCore
             if (!digest.Equals(hashes[name]?.GetValue<string>(), StringComparison.OrdinalIgnoreCase)) throw new UserError($"Контрольная сумма {name} не совпала. Переустановите MOST из исходного комплекта.");
         }
     }
-    public static Process Start(string config, bool test)
+    public static Process Start(string config, bool test, bool isolated = false)
     {
-        var info = new ProcessStartInfo(Executable) { UseShellExecute = false, CreateNoWindow = false,
+        var info = new ProcessStartInfo(Executable) { UseShellExecute = false, CreateNoWindow = isolated,
             WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = DirectoryPath, RedirectStandardOutput = true, RedirectStandardError = true };
         info.ArgumentList.Add("run"); if (test) info.ArgumentList.Add("-test");
         info.ArgumentList.Add("-config"); info.ArgumentList.Add(config);

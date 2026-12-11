@@ -146,7 +146,14 @@ public sealed class ConnectionController
     }
     private async Task<ConnectionStatus> ProbeAsync(Profile profile, CancellationToken ct)
     {
-        using var handler = new SocketsHttpHandler { Proxy = new WebProxy($"http://127.0.0.1:{_httpPort}"), UseProxy = true,
+        var (status, latency) = await ProbeProfileAsync(profile, _httpPort, ct);
+        if (latency.HasValue) LatencyMs = latency;
+        return status;
+    }
+
+    internal static async Task<(ConnectionStatus Status, int? Latency)> ProbeProfileAsync(Profile profile, int httpPort, CancellationToken ct)
+    {
+        using var handler = new SocketsHttpHandler { Proxy = new WebProxy($"http://127.0.0.1:{httpPort}"), UseProxy = true,
             ConnectTimeout = TimeSpan.FromSeconds(5), AllowAutoRedirect = false };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(9) };
         try {
@@ -155,26 +162,25 @@ public sealed class ConnectionController
             if (text.Length > 65536) throw new HttpRequestException();
             var data = text.Split('\n').Where(s => s.Contains('=')).Select(s => s.Split('=', 2)).ToDictionary(s => s[0], s => s[1]);
             if (data.TryGetValue("ip", out var ip) && IPAddress.TryParse(ip, out _)) {
-                LatencyMs = (int)timer.ElapsedMilliseconds;
                 var country = data.GetValueOrDefault("loc", "").Trim();
                 var matches = RoutePolicy.ExitMatches(profile, country);
-                return new(true, false, matches ? "VPN подключён" : "Выход в другой стране",
+                return (new(true, false, matches ? "VPN подключён" : "Выход в другой стране",
                     matches ? "Доступ через выбранное подключение подтверждён." : $"Выбрано: {RoutePolicy.CountryName(profile.Country)}. Фактический выход: {country}. Проверьте маршрут на сервере.",
-                    ip, country, profile);
+                    ip, country, profile), (int)timer.ElapsedMilliseconds);
             }
         } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
         catch (HttpRequestException) { }
         ct.ThrowIfCancellationRequested();
         try {
             using var response = await client.GetAsync("https://www.gstatic.com/generate_204", ct);
-            if (response.StatusCode == HttpStatusCode.NoContent) return new(true, false, "VPN подключён", "Интернет через VPN доступен. Определить IP и страну сейчас не удалось.", Profile: profile);
+            if (response.StatusCode == HttpStatusCode.NoContent) return (new(true, false, "VPN подключён", "Интернет через VPN доступен. Определить IP и страну сейчас не удалось.", Profile: profile), null);
         } catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
         catch (HttpRequestException) { }
         ct.ThrowIfCancellationRequested();
-        return new(false, false, "Нет доступа через VPN", "Не удалось открыть интернет через выбранный профиль. Проверьте сеть и сервер или выберите другой профиль.", Profile: profile);
+        return (new(false, false, "Нет доступа через VPN", "Не удалось открыть интернет через выбранный профиль. Проверьте сеть и сервер или выберите другой профиль.", Profile: profile), null);
     }
-    private static int FreePort() { var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var p = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop(); return p; }
-    private static async Task<bool> PortOpenAsync(int port, CancellationToken ct)
+    internal static int FreePort() { var listener = new TcpListener(IPAddress.Loopback, 0); listener.Start(); var p = ((IPEndPoint)listener.LocalEndpoint).Port; listener.Stop(); return p; }
+    internal static async Task<bool> PortOpenAsync(int port, CancellationToken ct)
     {
         try { using var client = new TcpClient(); await client.ConnectAsync(IPAddress.Loopback, port, ct); return true; }
         catch (SocketException) { return false; }

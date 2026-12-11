@@ -114,10 +114,10 @@ public static class RoutePolicy
         "al" => "Албания", "msk" => "Россия", _ => "Другая страна" };
     public static bool ExitMatches(Profile profile, string measured) => string.IsNullOrEmpty(profile.Country) ||
         string.IsNullOrEmpty(measured) || measured.Equals(profile.Country == "msk" ? "RU" : profile.Country, StringComparison.OrdinalIgnoreCase);
-    public static IReadOnlyList<Profile> Filter(AppState state, string search = "") => state.Profiles.Where(p =>
+    public static IReadOnlyList<Profile> Filter(AppState state, string search = "", bool bothRouteTypes = false) => state.Profiles.Where(p =>
         (state.GroupFilter.Length == 0 || p.GroupId == state.GroupFilter) &&
         (state.CountryFilter.Length == 0 || p.Country == state.CountryFilter) &&
-        p.IsBridge != state.DirectRoutes && (search.Length == 0 || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase)))
+        (bothRouteTypes || p.IsBridge != state.DirectRoutes) && (search.Length == 0 || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase)))
         .OrderBy(p => p.Country).ThenBy(p => p.Name).ToArray();
     public static IReadOnlyList<Profile> Candidates(AppState state, string group, string country, bool direct, string failedId = "")
     {

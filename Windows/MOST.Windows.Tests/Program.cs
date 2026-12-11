@@ -44,6 +44,10 @@ Check(RoutePolicy.Candidates(candidateState, "family", "de", false, profiles[2].
 Check(RoutePolicy.Candidates(candidateState, "", "de", false).Count == 0, "no automatic all-subscription selection");
 Check(RoutePolicy.Candidates(candidateState, "family", "", false).Count == 0, "no automatic unknown-country selection");
 Check(RoutePolicy.Candidates(candidateState, "family", "de", true).Single().Id == directProfile.Id, "direct selection is isolated from bridges");
+candidateState.GroupFilter = "family";
+candidateState.CountryFilter = "de";
+var both = RoutePolicy.Filter(candidateState, bothRouteTypes: true);
+Check(both.Count == 4 && both.Any(p => p.IsBridge) && both.Any(p => !p.IsBridge), "wide list preserves country and subscription filters with both route types");
 var previousState = System.Text.Json.JsonSerializer.Deserialize<AppState>("{\"Schema\":1,\"DeviceId\":\"existing-hwid\",\"SelectedId\":\"existing-server\",\"TunMode\":false,\"ExcludedApps\":[\"C:\\\\Apps\\\\game.exe\"]}", Storage.Json)!;
 Check(previousState.DeviceId == "existing-hwid" && previousState.SelectedId == "existing-server" && !previousState.TunMode && previousState.ExcludedApps.Count == 1, "0.1.0 settings remain readable");
 Check(!previousState.AutoCountry && previousState.Favorites.Count == 0 && previousState.CheckUpdates, "new settings have compatible defaults");
@@ -60,6 +64,12 @@ Check(UpdateManager.SelectRelease(new JsonArray(Release("0.3.0", digest: "sha256
 var draftRelease = Release("0.3.0"); draftRelease["draft"] = true;
 Check(UpdateManager.SelectRelease(new JsonArray(draftRelease).ToJsonString(), "0.2.0") == null, "draft installers cannot reach users");
 var output = Path.GetFullPath("out/windows/config-tests"); Directory.CreateDirectory(output);
+var diagnostic = ConfigBuilder.BuildDiagnostic(profiles[0], 16812);
+var diagnosticInbound = diagnostic["inbounds"]!.AsArray().Single()!;
+Check(diagnosticInbound["protocol"]!.GetValue<string>() == "http" &&
+      diagnosticInbound["listen"]!.GetValue<string>() == "127.0.0.1",
+      "batch diagnostics use one isolated loopback inbound without a VPN interface");
+File.WriteAllText(Path.Combine(output, "diagnostic.json"), diagnostic.ToJsonString());
 foreach (var profile in profiles) {
     var config = ConfigBuilder.Build(profile, state, 16810, 16811, true);
     File.WriteAllText(Path.Combine(output, profile.Transport + ".json"), config.ToJsonString());
