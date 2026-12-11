@@ -280,17 +280,20 @@ public sealed class MainWindow : Window
         box.Children.Add(Theme.Label("Тип подключения", 13, Theme.Muted));
         var isDirect = _model.State.DirectRoutes;
         var countries = new UniformGrid { Columns = 2 };
-        box.Children.Add(Theme.RouteType(isDirect, selected => { isDirect = selected; Populate(); }));
         var hint = Theme.Label("", 13, Theme.Muted);
         hint.Margin = new Thickness(0, 6, 0, 0);
         void Populate() {
             countries.Children.Clear();
             var group = (picker.SelectedItem as Choice)?.Id ?? "";
             var direct = isDirect;
-            var codes = _model.State.Profiles.Where(p => p.GroupId == group && p.IsBridge != direct && p.Country.Length > 0)
-                .Select(p => p.Country).Distinct().OrderBy(c => c).ToArray();
-            foreach (var code in codes) {
-                var total = _model.State.Profiles.Count(p => p.GroupId == group && p.Country == code && p.IsBridge != direct);
+            var byCountry = _model.State.Profiles
+                .Where(p => p.GroupId == group && p.IsBridge != direct)
+                .GroupBy(p => p.Country)
+                .Where(profiles => profiles.Key.Length > 0)
+                .OrderBy(profiles => profiles.Key);
+            foreach (var profiles in byCountry) {
+                var code = profiles.Key;
+                var total = profiles.Count();
                 var active = _model.State.AutoCountry && _model.State.AutoCountryCode == code && _model.State.AutoGroupId == group && _model.State.AutoDirect == direct;
                 var name = RoutePolicy.CountryName(code);
                 var button = Theme.Button(name, radius: 17);
@@ -312,9 +315,10 @@ public sealed class MainWindow : Window
                 button.Click += async (_, _) => await RunAsync(() => _model.ChooseCountryAsync(group, code, direct, _lifetime.Token));
                 countries.Children.Add(button);
             }
-            hint.Text = codes.Length == 0 ? "Для этого типа подключения нет стран. Попробуйте другую подписку или тип подключения."
+            hint.Text = countries.Children.Count == 0 ? "Для этого типа подключения нет стран. Попробуйте другую подписку или тип подключения."
                 : "При сбое MOST попробует другое соединение в выбранной стране.";
         }
+        box.Children.Add(Theme.RouteType(isDirect, selected => { isDirect = selected; Populate(); }));
         picker.SelectionChanged += (_, _) => Populate();
         Populate();
         box.Children.Add(countries);
