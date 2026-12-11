@@ -8,9 +8,9 @@ namespace Most.Windows.Views;
 
 internal static class Theme
 {
-    public static readonly SolidColorBrush Background = Brush("#090F1B"), Panel = Brush("#111C2D"), Input = Brush("#1A2940"),
-        Text = Brush("#F0F6FC"), Muted = Brush("#8E9EB5"), Accent = Brush("#6DE1D0"), BorderColor = Brush("#24364B"),
-        AccentSoft = Brush("#163B3D"), Warning = Brush("#F2C879");
+    public static readonly SolidColorBrush Background = Brush("#0C1118"), Sidebar = Brush("#101823"), Panel = Brush("#151E2A"), Input = Brush("#202D3D"),
+        Text = Brush("#F2F6FB"), Muted = Brush("#A4B3C5"), Accent = Brush("#78E4D1"), BorderColor = Brush("#2C3B4D"),
+        AccentSoft = Brush("#193936"), Warning = Brush("#F2C879");
     public static SolidColorBrush Brush(string hex) => new((Color)ColorConverter.ConvertFromString(hex));
     public static TextBlock Label(string text, double size = 14, Brush? color = null) => new() {
         Text = text, FontSize = size, Foreground = color ?? Text, TextWrapping = TextWrapping.Wrap,
@@ -21,11 +21,11 @@ internal static class Theme
             Padding = new Thickness(16, 11, 16, 11), Margin = new Thickness(0, 0, 8, 8), BorderThickness = new Thickness(1),
             BorderBrush = Brushes.Transparent, FontSize = 13, FontWeight = FontWeights.SemiBold,
             Cursor = System.Windows.Input.Cursors.Hand, MinHeight = 40 };
-        b.Template = RoundedTemplate(12);
+        b.Template = RoundedTemplate(10);
         b.IsEnabledChanged += (_, _) => b.Opacity = b.IsEnabled ? 1 : .4;
         AutomationProperties.SetName(b, text); return b;
     }
-    public static ControlTemplate RoundedTemplate(double radius)
+    private static ControlTemplate RoundedTemplate(double radius)
     {
         var border = new FrameworkElementFactory(typeof(Border)); border.Name = "surface";
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
@@ -37,9 +37,11 @@ internal static class Theme
         presenter.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center); border.AppendChild(presenter);
         var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
         var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(UIElement.OpacityProperty, .82)); template.Triggers.Add(hover);
+        hover.Setters.Add(new Setter(UIElement.OpacityProperty, .84, "surface")); template.Triggers.Add(hover);
+        var pressed = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
+        pressed.Setters.Add(new Setter(UIElement.OpacityProperty, .7, "surface")); template.Triggers.Add(pressed);
         var focus = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
-        focus.Setters.Add(new Setter(Border.BorderBrushProperty, Accent, "surface")); template.Triggers.Add(focus);
+        focus.Setters.Add(new Setter(Border.BorderBrushProperty, Brushes.White, "surface")); template.Triggers.Add(focus);
         return template;
     }
     public static Button Nav(string text, string glyph)
@@ -58,7 +60,7 @@ internal static class Theme
         VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden,
         Margin = new Thickness(0, 0, 0, 12) };
     public static Border Card(UIElement content) => new() { Child = content, Background = Panel,
-        CornerRadius = new CornerRadius(20), Padding = new Thickness(22), BorderBrush = BorderColor,
+        CornerRadius = new CornerRadius(16), Padding = new Thickness(22), BorderBrush = BorderColor,
         BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 16) };
     public static Border Pill(string value, bool accent = false) => new() {
         Child = new TextBlock { Text = value, FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = accent ? Accent : Muted },
