@@ -22,6 +22,13 @@ Check(!RoutePolicy.IsBridge("🇦🇱 Албания", "entry.al2.example.com"),
 Check(RoutePolicy.Country("Москва → 🇵🇱 Польша", "entry.msk1.example.com") == "pl", "localized Polish bridge");
 Check(RoutePolicy.IsBridge("Мост · 🇳🇱 Нидерланды", "entry.example.com"), "localized Dutch bridge");
 Check(!RoutePolicy.IsBridge("Москва · Прямое", "entry.msk1.example.com"), "local Moscow endpoint");
+Check(RoutePolicy.Country("🇪🇪 Эстония · TCP", "node.ee2.example.test") == "ee" &&
+      !RoutePolicy.IsBridge("🇪🇪 Эстония · TCP", "node.ee2.example.test"), "Estonia direct");
+Check(RoutePolicy.Country("🇷🇺🇪🇪 Эстония · XHTTP · MSK → EE", "entry.msk1.example.test") == "ee" &&
+      RoutePolicy.IsBridge("🇷🇺🇪🇪 Эстония", "edge.example.test"), "Estonia double flags");
+Check(RoutePolicy.Country("🇷🇺 → 🇦🇱 Албания · gRPC", "edge.example.test") == "al" &&
+      RoutePolicy.IsBridge("🇷🇺 → 🇦🇱 Албания · gRPC", "edge.example.test"), "Albania double flags with arrow");
+Check(RoutePolicy.Country("Direct", "entry.ee1.example.test") == "ee", "Estonia inferred from hostname");
 Check(RoutePolicy.ExitMatches(profiles[0], "DE") && !RoutePolicy.ExitMatches(profiles[0], "RU"), "actual country comparison");
 Check(ProfileParser.Parse(Link("tcp") + "\n" + Link("tcp"), "family").Count == 1, "duplicate links");
 Check(ProfileParser.Parse(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Link("tcp"))), "family").Count == 1, "base64 subscription");

@@ -18,6 +18,7 @@ import com.v2ray.ang.R
 import com.v2ray.ang.enums.NotificationChannelType
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.ui.checkupdate.CheckUpdateActivity
+import com.v2ray.ang.ui.subscription.SubSettingActivity
 
 /**
  * Unified notification helper for different notification channels.
@@ -43,12 +44,15 @@ object NotificationHelper {
         val intent = Intent(context, CheckUpdateActivity::class.java)
         val pending = PendingIntent.getActivity(context, MOST_UPDATE_NOTIFICATION, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val subscriptions = PendingIntent.getActivity(context, MOST_UPDATE_NOTIFICATION + 1,
+            Intent(context, SubSettingActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val localized = AppLocaleManager.localizedContext(context)
         val notice = NotificationCompat.Builder(context, MOST_UPDATE_CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_name)
             .setContentTitle(localized.getString(R.string.most_ota_notice_title, version))
             .setContentText(localized.getString(R.string.most_ota_notice_body))
             .setContentIntent(pending)
+            .addAction(0, localized.getString(R.string.most_ota_open_subscriptions), subscriptions)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_STATUS)

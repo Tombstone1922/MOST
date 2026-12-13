@@ -137,8 +137,8 @@ fun SubSettingScreen(
                     IconButton(onClick = onAddClick) {
                         Icon(painterResource(R.drawable.ic_add_24dp), contentDescription = stringResource(R.string.acc_add_subscription))
                     }
-                    IconButton(onClick = { showUpdateDialog = true }) {
-                        Icon(painterResource(R.drawable.ic_restore_24dp), contentDescription = stringResource(R.string.acc_update_subscriptions))
+                    TextButton(onClick = { showUpdateDialog = true }, enabled = !isLoading) {
+                        Text(stringResource(R.string.most_ota_refresh_subscriptions))
                     }
                 }
             )

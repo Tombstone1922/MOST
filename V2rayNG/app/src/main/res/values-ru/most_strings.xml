@@ -78,4 +78,7 @@
     <string name="most_import_success">Добавлено: %1$d. Пропущено дублей: %2$d.</string>
     <string name="most_import_done">Готово</string>
     <string name="most_import_retry">Не удалось импортировать. Проверь ссылки и соединение, затем повтори. Введённый текст остался в поле.</string>
+    <string name="most_ee">Эстония</string>
+    <string name="most_ota_open_subscriptions">К подпискам</string>
+    <string name="most_ota_refresh_subscriptions">Обновить подписки</string>
 </resources>

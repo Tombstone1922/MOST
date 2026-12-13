@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>MOST</AssemblyName>
     <RootNamespace>Most.Windows</RootNamespace>
-    <Version>0.3.6</Version>
+    <Version>0.3.7</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/most.ico</ApplicationIcon>
     <PublishSingleFile>true</PublishSingleFile>
@@ -19,4 +19,7 @@
     <DebugType>embedded</DebugType>
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets/Flags/*.png" />
+  </ItemGroup>
 </Project>

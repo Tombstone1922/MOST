@@ -10,7 +10,7 @@ namespace Most.Windows.Core;
 /// Owns durable desktop state and subscription transactions; views only dispatch actions.
 public sealed class AppModel
 {
-    public const string Version = "0.3.6";
+    public const string Version = "0.3.7";
     private readonly Storage _storage = new();
     private readonly SemaphoreSlim _data = new(1, 1);
     public bool Initialized { get; private set; }
@@ -49,11 +49,11 @@ public sealed class AppModel
             if (input.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || input.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) {
                 var existing = draft.Subscriptions.FirstOrDefault(s => s.Url == input);
                 var sub = existing ?? new Subscription { Url = input };
-                var response = await SubscriptionClient.FetchAsync(input, allowHttp, draft.DeviceId, ct);
-                var profiles = await Task.Run(() => ProfileParser.Parse(response.Content, sub.Id), ct);
                 sub.Name = CleanName(name.Length > 0 ? name : (existing?.Name ?? new Uri(input).Host));
-                sub.AllowHttp = allowHttp; sub.Updated = DateTimeOffset.Now; sub.Usage = response.Usage;
-                draft.Profiles.RemoveAll(p => p.GroupId == sub.Id); draft.Profiles.AddRange(profiles);
+                sub.AllowHttp = allowHttp;
+                var profiles = await FetchSubscriptionAsync(sub, draft.DeviceId, ct);
+                draft.Profiles.RemoveAll(p => p.GroupId == sub.Id);
+                draft.Profiles.AddRange(profiles);
                 if (existing == null) draft.Subscriptions.Add(sub);
                 draft.GroupFilter = sub.Id;
                 if (draft.AutoGroupId != sub.Id) draft.AutoCountry = false;
@@ -68,10 +68,52 @@ public sealed class AppModel
             await CommitAsync(draft, ct);
         } finally { _data.Release(); }
     }
+    private static async Task<List<Profile>> FetchSubscriptionAsync(Subscription sub, string deviceId, CancellationToken ct)
+    {
+        var response = await SubscriptionClient.FetchAsync(sub.Url, sub.AllowHttp, deviceId, ct);
+        var profiles = await Task.Run(() => ProfileParser.Parse(response.Content, sub.Id), ct);
+        sub.Updated = DateTimeOffset.Now;
+        sub.Usage = response.Usage;
+        return profiles;
+    }
+
     public async Task RefreshAsync(string groupId, CancellationToken ct)
     {
-        var sub = State.Subscriptions.FirstOrDefault(s => s.Id == groupId) ?? throw new UserError("Подписка не найдена.");
-        await ImportAsync(sub.Url, sub.Name, sub.AllowHttp, ct);
+        RequireInitialized();
+        await _data.WaitAsync(ct);
+        try {
+            var draft = Storage.Clone(State);
+            var sub = draft.Subscriptions.FirstOrDefault(s => s.Id == groupId) ?? throw new UserError("Подписка не найдена.");
+            var profiles = await FetchSubscriptionAsync(sub, draft.DeviceId, ct);
+            var selected = draft.Selected;
+            draft.Profiles.RemoveAll(p => p.GroupId == groupId);
+            draft.Profiles.AddRange(profiles);
+            if (draft.AutoCountry && draft.AutoGroupId == groupId) {
+                var candidates = RoutePolicy.Candidates(draft, groupId, draft.AutoCountryCode, draft.AutoDirect);
+                if (candidates.Count == 0) draft.AutoCountry = false;
+                else if (candidates.All(p => p.Id != draft.SelectedId)) draft.SelectedId = candidates[0].Id;
+            }
+            if (selected?.GroupId == groupId && draft.Selected == null) {
+                draft.SelectedId = (profiles.FirstOrDefault(p => p.IsBridge == selected.IsBridge) ?? profiles.FirstOrDefault())?.Id ?? "";
+            }
+            await CommitAsync(draft, ct);
+        } finally { _data.Release(); }
+    }
+
+    public async Task<(int Updated, int Failed)> RefreshAllAsync(CancellationToken ct)
+    {
+        var updated = 0;
+        var failed = 0;
+        foreach (var id in State.Subscriptions.Select(sub => sub.Id).ToArray()) {
+            ct.ThrowIfCancellationRequested();
+            try {
+                await RefreshAsync(id, ct);
+                updated++;
+            } catch (Exception error) when (error is not OperationCanceledException || !ct.IsCancellationRequested) {
+                failed++;
+            }
+        }
+        return (updated, failed);
     }
     public async Task SelectAsync(string id, CancellationToken ct) => await EditAsync(s => {
         if (s.Profiles.All(p => p.Id != id)) throw new UserError("Подключение больше не существует. Обновите список.");

@@ -16,6 +16,22 @@ class MostRoutePolicyTest {
     )
 
     @Test
+    fun `Estonia and two flag subscriptions select the right route type`() {
+        val direct = "🇪🇪 Эстония · TCP"
+        val bridge = "🇷🇺🇪🇪 Эстония · XHTTP · MSK → EE"
+        val alternate = "🇷🇺 → 🇦🇱 Албания · gRPC"
+        assertEquals("ee", MostRoutePolicy.country(direct, "node.ee2.example.test"))
+        assertFalse(MostRoutePolicy.isBridge(direct, "node.ee2.example.test"))
+        assertTrue(MostRoutePolicy.isBridge(bridge, "edge.example.test"))
+        assertEquals("ee", MostRoutePolicy.country(bridge, "entry.msk1.example.test"))
+        assertEquals("al", MostRoutePolicy.country(alternate, "edge.example.test"))
+        assertTrue(MostRoutePolicy.isBridge(alternate, "edge.example.test"))
+        assertEquals("🇷🇺🇪🇪", MostRoutePolicy.flags("ee", true))
+        assertEquals("🇪🇪", MostRoutePolicy.flags("ee", false))
+        assertEquals("ee", MostRoutePolicy.country("Direct", "entry.ee1.example.test"))
+    }
+
+    @Test
     fun `bridge labels override the Moscow entry hostname`() {
         assertEquals("nl", MostRoutePolicy.country("[МСК-прямое] bridge-nl-xhttp", "entry.msk1.example.com"))
         assertEquals("de", MostRoutePolicy.country("Москва → DE", "entry.msk1.example.com"))

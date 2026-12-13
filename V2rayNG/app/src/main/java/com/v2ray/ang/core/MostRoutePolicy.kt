@@ -26,6 +26,7 @@ object MostRoutePolicy {
         "pl" to "🇵🇱|польш|poland",
         "fi" to "🇫🇮|финлянд|finland",
         "al" to "🇦🇱|албани|albania",
+        "ee" to "🇪🇪|эстони|estonia",
     )
     val countries = destinations.keys.toList() + "msk"
 
@@ -37,6 +38,8 @@ object MostRoutePolicy {
     private val moscowLabel = Regex("🇷🇺|москва|россия|russia|${TOKEN_START}(?:msk|мск)$TOKEN_END", RegexOption.IGNORE_CASE)
     private val moscowBridgePrefix = Regex("${TOKEN_START}(?:msk|мск|москва)\\s*(?:→|->|[-_–—])\\s*", RegexOption.IGNORE_CASE)
     private val bridgeMarker = Regex("${TOKEN_START}(?:bridge|мост(?:ов(?:ое|ой|ая|ые))?)$TOKEN_END[\\s:_–—-]*", RegexOption.IGNORE_CASE)
+    private val destinationFlags = destinations.mapValues { (_, names) -> names.substringBefore('|') }
+    private val bridgeFlagPrefix = Regex("🇷🇺\\s*(?:(?:→|->|·|/)\\s*)?")
     private val countryDomains = countries.associateWith { code -> Regex("(?:^|\\.)${code}\\d*(?:\\.|$)") }
 
     private fun bridgeDestination(label: String): String? {
@@ -45,7 +48,16 @@ object MostRoutePolicy {
             foreignCountryLabels.entries.firstOrNull { (_, pattern) -> pattern.matchAt(destination, 0) != null }
                 ?.let { return it.key }
         }
+        for (prefix in bridgeFlagPrefix.findAll(label)) {
+            val end = prefix.range.last + 1
+            destinationFlags.entries.firstOrNull { (_, flag) -> label.startsWith(flag, end) }?.let { return it.key }
+        }
         return null
+    }
+
+    fun flags(country: String, bridge: Boolean): String {
+        val destination = if (country == "msk") "🇷🇺" else destinationFlags[country].orEmpty()
+        return if (bridge && country in destinationFlags) "🇷🇺$destination" else destination
     }
 
     fun isBridge(label: String, server: String? = null): Boolean =

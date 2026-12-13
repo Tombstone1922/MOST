@@ -41,7 +41,7 @@
     <string name="most_ota_banner">Доступно обновление MOST</string>
     <string name="most_ota_channel">Обновления MOST</string>
     <string name="most_ota_notice_title">Доступен MOST %1$s</string>
-    <string name="most_ota_notice_body">Нажмите, чтобы посмотреть изменения и обновить приложение.</string>
+    <string name="most_ota_notice_body">Откройте обновление. Если маршруты изменились, обновите подписки.</string>
     <string name="most_ota_background_hint">Проверка примерно раз в 6 часов при наличии сети. Android может откладывать её. Разрешите уведомления, чтобы получать сообщения о новых версиях.</string>
     <string name="most_ota_notification_settings">Разрешения уведомлений</string>
 </resources>

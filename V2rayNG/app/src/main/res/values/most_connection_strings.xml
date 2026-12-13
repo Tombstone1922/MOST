@@ -41,7 +41,7 @@
     <string name="most_ota_banner">A MOST update is available</string>
     <string name="most_ota_channel">MOST updates</string>
     <string name="most_ota_notice_title">MOST %1$s is available</string>
-    <string name="most_ota_notice_body">Tap to see what changed and update MOST.</string>
+    <string name="most_ota_notice_body">Open the update. If routes changed, refresh your subscriptions.</string>
     <string name="most_ota_background_hint">Checks about every 6 hours when online. Android may delay them. Allow notifications to receive release alerts.</string>
     <string name="most_ota_notification_settings">Notification permissions</string>
 </resources>

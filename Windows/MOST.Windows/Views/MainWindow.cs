@@ -325,7 +325,7 @@ public sealed class MainWindow : Window
                 var countryName = Theme.Label(name, 14, active ? Theme.Accent : Theme.Text);
                 countryName.FontWeight = FontWeights.SemiBold;
                 countryName.Margin = new Thickness(0, 0, 0, 2);
-                info.Children.Add(countryName);
+                info.Children.Add(CountryFlags.WithLabel(countryName, code, !direct));
                 var count = Theme.Label($"Подключений: {total}", 12, Theme.Muted);
                 count.Margin = new Thickness(0);
                 info.Children.Add(count);
@@ -375,7 +375,7 @@ public sealed class MainWindow : Window
             _country.Text = code switch {
                 "" => "—",
                 "ru" => RoutePolicy.CountryName("msk"),
-                "al" or "de" or "fi" or "nl" or "pl" => RoutePolicy.CountryName(code),
+                "al" or "de" or "ee" or "fi" or "nl" or "pl" => RoutePolicy.CountryName(code),
                 _ => status.Country
             };
         }
@@ -419,7 +419,7 @@ public sealed class MainWindow : Window
         Heading("Выбор сервера", "Выберите конкретный сервер или воспользуйтесь автоподбором на главной.");
         var controls = new StackPanel(); var row = new WrapPanel(); var groups = GroupPicker(_model.State.GroupFilter, true); row.Children.Add(groups);
         var countries = Theme.Combo(); countries.Margin = new Thickness(10, 0, 0, 12);
-        foreach (var code in new[] { "", "al", "de", "nl", "pl", "msk", "fi" }) countries.Items.Add(new Choice(code, code.Length == 0 ? "Все страны" : RoutePolicy.CountryName(code)));
+        foreach (var code in new[] { "", "al", "de", "nl", "pl", "msk", "fi", "ee" }) countries.Items.Add(new Choice(code, code.Length == 0 ? "Все страны" : RoutePolicy.CountryName(code)));
         countries.SelectedItem = countries.Items.Cast<Choice>().FirstOrDefault(c => c.Id == _model.State.CountryFilter) ?? countries.Items[0];
         AutomationProperties.SetName(countries, "Страна"); row.Children.Add(countries); controls.Children.Add(row);
         var options = new WrapPanel();
@@ -544,7 +544,22 @@ public sealed class MainWindow : Window
         var title = new FrameworkElementFactory(typeof(TextBlock));
         title.SetBinding(TextBlock.TextProperty, new Binding("Profile.FriendlyName"));
         title.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
-        row.AppendChild(title);
+        var heading = new FrameworkElementFactory(typeof(DockPanel));
+        var flagStyle = new Style(typeof(Image));
+        var noFlag = new Trigger { Property = Image.SourceProperty, Value = null };
+        noFlag.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed));
+        flagStyle.Triggers.Add(noFlag);
+        foreach (var part in new[] { "origin", "destination" }) {
+            var flag = new FrameworkElementFactory(typeof(Image));
+            flag.SetBinding(Image.SourceProperty, new Binding("Profile") { Converter = CountryFlags.Source, ConverterParameter = part });
+            flag.SetValue(FrameworkElement.StyleProperty, flagStyle);
+            flag.SetValue(FrameworkElement.WidthProperty, 19.0);
+            flag.SetValue(FrameworkElement.HeightProperty, 14.0);
+            flag.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 5, 0));
+            heading.AppendChild(flag);
+        }
+        heading.AppendChild(title);
+        row.AppendChild(heading);
         var detail = new FrameworkElementFactory(typeof(TextBlock));
         detail.SetBinding(TextBlock.TextProperty, new Binding("Profile.Name"));
         detail.SetValue(TextBlock.ForegroundProperty, Theme.Muted);
@@ -612,6 +627,7 @@ public sealed class MainWindow : Window
     private void Subscriptions()
     {
         Heading("Ваши подписки", "Все направления в одном месте. Назовите подписки так, как удобно вам.");
+        if (_model.State.Subscriptions.Count > 0) _content.Children.Add(RefreshSubscriptionsButton());
         foreach (var sub in _model.State.Subscriptions) {
             var card = new StackPanel(); card.Children.Add(Theme.Label(sub.Name, 21));
             card.Children.Add(Theme.Label(new Uri(sub.Url).Host, 12, Theme.Muted));
@@ -634,6 +650,18 @@ public sealed class MainWindow : Window
         }
         _content.Children.Add(Theme.Label($"Мои подключения без подписки: {_model.State.Profiles.Count(p => p.GroupId == "local")}", 12, Theme.Muted));
     }
+    private Button RefreshSubscriptionsButton()
+    {
+        var refresh = Theme.Button("Обновить подписки", true);
+        refresh.HorizontalAlignment = HorizontalAlignment.Left;
+        refresh.IsEnabled = !_busy && _model.State.Subscriptions.Count > 0;
+        refresh.Click += async (_, _) => await RunAsync(async () => {
+            var (updated, failed) = await _model.RefreshAllAsync(_lifetime.Token);
+            Notice(failed == 0 ? $"Подписки обновлены: {updated}." : $"Обновлено: {updated} · с ошибкой: {failed}.");
+        });
+        return refresh;
+    }
+
     private void Apps()
     {
         BackToRules();
@@ -734,6 +762,7 @@ public sealed class MainWindow : Window
         _installUpdate = Theme.Button("Установить и закрыть MOST", true);
         _installUpdate.Click += async (_, _) => await RunAsync(async () => { await _model.StopAsync(); await _model.Updates.StartInstallerAsync(_lifetime.Token); Close(); }); actions.Children.Add(_installUpdate);
         box.Children.Add(actions);
+        if (_model.State.Subscriptions.Count > 0) box.Children.Add(RefreshSubscriptionsButton());
         box.Children.Add(Theme.Label("Перед установкой VPN отключится, а MOST закроется. Подписки и настройки сохранятся. Windows откроет обычный установщик.", 12, Theme.Muted));
         _content.Children.Add(Theme.Card(box));
         if (available != null) { var notes = new StackPanel(); notes.Children.Add(Theme.Label("Что нового", 20)); notes.Children.Add(Theme.Label(available.Notes, 14, Theme.Muted)); _content.Children.Add(Theme.Card(notes)); }
@@ -751,7 +780,7 @@ public sealed class MainWindow : Window
                     await _model.Updates.CheckAsync(ct);
                     if (_model.Updates.Available is DesktopUpdate update && _model.State.NotifiedUpdate != update.Version && !ct.IsCancellationRequested) {
                         await _model.MarkUpdateNotifiedAsync(update.Version, ct);
-                        _tray.ShowBalloonTip(6000, "Доступна MOST " + update.Version, "Посмотрите, что нового, и обновите приложение.", Forms.ToolTipIcon.Info);
+                        _tray.ShowBalloonTip(6000, "Доступна MOST " + update.Version, "Откройте обновления MOST. Если изменились маршруты, нажмите «Обновить подписки».", Forms.ToolTipIcon.Info);
                     }
                 }
                 await Task.Delay(TimeSpan.FromHours(6), ct);

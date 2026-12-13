@@ -142,7 +142,7 @@ internal fun MostScreen(
                             Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(stringResource(R.string.most_ux_connection), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(if (state.mostRoute.enabled) routeCountryName(state.mostRoute.country) else profile?.let { countryName(it) } ?: stringResource(R.string.most_choose),
+                                    Text(if (state.mostRoute.enabled) flaggedCountry(state.mostRoute.country, !state.mostRoute.directOnly) else profile?.let { countryName(it) } ?: stringResource(R.string.most_choose),
                                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                     Text(if (state.mostRoute.enabled) stringResource(if (state.mostRoute.directOnly) R.string.most_route_type_direct else R.string.most_route_type_bridge) else profile?.let { routeName(it) }.orEmpty(),
                                         style = MaterialTheme.typography.bodyMedium)
@@ -232,7 +232,7 @@ internal fun MostScreen(
                                 colors = CardDefaults.cardColors(containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow)) {
                                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Icon(painterResource(R.drawable.ic_most_servers), null, tint = MaterialTheme.colorScheme.primary)
-                                    Text(routeCountryName(country.country), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(flaggedCountry(country.country, !state.directRoutes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(stringResource(R.string.most_route_count, country.routes), style = MaterialTheme.typography.bodySmall)
                                     Text(stringResource(if (selected) R.string.most_route_selected else R.string.most_route_auto),
                                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -290,6 +290,12 @@ internal fun MostScreen(
                     } }
                     item { Button(onClick = { onAction(MainAction.OpenImport()) }, enabled = !loading, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.most_import_title)) } }
 
+                    if (state.subscriptions.any { it.enabled && it.source.isNotBlank() }) item {
+                        OutlinedButton(onClick = { onAction(MainAction.UpdateSubscriptions) }, enabled = !loading,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.most_ota_refresh_subscriptions))
+                        }
+                    }
                     if (state.subscriptions.isEmpty()) item {
                         Text(stringResource(R.string.most_subscriptions_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -569,15 +575,14 @@ private fun MostImportDialog(state: MainUiState, loading: Boolean, onAction: (Ma
 }
 
 @Composable
-private fun countryName(profile: ProfileItem): String = stringResource(when (MostPresentation.country(profile.remarks, profile.server)) {
-    "nl" -> R.string.most_nl
-    "de" -> R.string.most_de
-    "pl" -> R.string.most_pl
-    "fi" -> R.string.most_fi
-    "al" -> R.string.most_al
-    "msk" -> R.string.most_msk
-    else -> R.string.most_server
-})
+private fun countryName(profile: ProfileItem): String {
+    val code = MostPresentation.country(profile.remarks, profile.server)
+    return flaggedCountry(code, MostPresentation.isBridge(profile.remarks, profile.server))
+}
+
+@Composable
+private fun flaggedCountry(code: String, bridge: Boolean): String =
+    listOf(MostRoutePolicy.flags(code, bridge), routeCountryName(code)).filter { it.isNotBlank() }.joinToString(" ")
 
 @Composable
 private fun routeName(profile: ProfileItem): String = stringResource(
@@ -592,6 +597,7 @@ private fun routeCountryName(code: String): String = stringResource(when (code) 
     "pl" -> R.string.most_pl
     "fi" -> R.string.most_fi
     "al" -> R.string.most_al
+    "ee" -> R.string.most_ee
     "msk" -> R.string.most_route_russia
     else -> R.string.most_server
 })

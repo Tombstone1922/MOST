@@ -21,6 +21,7 @@ import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppTopBar
+import com.v2ray.ang.ui.subscription.SubSettingActivity
 
 class CheckUpdateActivity : BaseComponentActivity() {
     private val viewModel: CheckUpdateViewModel by viewModels()
@@ -80,6 +81,10 @@ class CheckUpdateActivity : BaseComponentActivity() {
                     Text(stringResource(R.string.most_ota_install_hint), style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedButton(onClick = viewModel::checkForUpdates, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.most_ota_check)) }
+                OutlinedButton(
+                    onClick = { startActivity(Intent(this@CheckUpdateActivity, SubSettingActivity::class.java)) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.most_ota_open_subscriptions)) }
                 Row(Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.most_ota_auto), Modifier.weight(1f))
                     Switch(checked = state.auto, onCheckedChange = viewModel::setAuto)
